@@ -2,13 +2,13 @@
 (() => {
   const $ = s => document.querySelector(s);
   let ctx, active = 'installments';
-  const labels = { installments:'اقساط', budgets:'بودجه‌بندی', checks:'چک‌ها', debts:'طلب و بدهی', assets:'دارایی‌ها', reminders:'یادآورها', security:'قفل برنامه', update:'بررسی به‌روزرسانی' };
+  const labels = { installments:'اقساط', budgets:'بودجه‌بندی', checks:'چک‌ها', debts:'طلب و بدهی', assets:'دارایی‌ها', reminders:'یادآورها' };
   const fields = {
     installments:[['title','عنوان قسط'],['total','مبلغ کل'],['count','تعداد اقساط'],['paid','تعداد پرداخت‌شده'],['due','سررسید بعدی (YYYY-MM-DD)']],
-    budgets:[['title','عنوان/دسته'],['limit','سقف بودجه ماهانه']],
+    budgets:[['title','عنوان'],['limit','سقف بودجه ماهانه'],['categoryId','دسته‌بندی (انتخابی)']],
     checks:[['title','شرح چک'],['amount','مبلغ'],['due','سررسید (YYYY-MM-DD)'],['kind','دریافتی یا پرداختی (in/out)'],['status','وضعیت (open/paid)']],
     debts:[['title','نام شخص / شرح'],['amount','مبلغ'],['due','سررسید (YYYY-MM-DD)'],['kind','طلب یا بدهی (receivable/payable)'],['status','وضعیت (open/settled)']],
-    assets:[['title','نام دارایی (دلار، طلا، نقره...)'],['quantity','مقدار'],['price','قیمت دستی هر واحد'],['unit','واحد (گرم، عدد...)']],
+    assets:[['title','نام دارایی'],['quantity','مقدار'],['price','قیمت فعلی هر واحد'],['unit','واحد'],['initialPrice','قیمت خرید هر واحد']],
   };
   const arr = key => ctx.data[key] || (ctx.data[key] = []);
   const fa = n => new Intl.NumberFormat('fa-IR').format(Number(n)||0);
@@ -27,23 +27,20 @@
     Object.entries(labels).forEach(([k,v])=>{const x=document.createElement('button');x.dataset.tab=k;x.textContent=v;$('#financeTabs').appendChild(x);x.onclick=()=>show(k);});
   }
   function save(){ctx.persist();ctx.render();}
-  function add(key){
-    const vals={}; for(const [field,label] of fields[key]){
-      const v=prompt(label); if(v===null)return; vals[field]=['total','count','paid','limit','amount','quantity','price'].includes(field)?Number(v):v.trim();
-      if(['total','count','limit','amount','quantity','price'].includes(field)&&(!Number.isFinite(vals[field])||vals[field]<0)){alert('مقدار عددی معتبر وارد کنید');return;}
-    }
-    vals.id=Date.now().toString(36)+Math.random().toString(36).slice(2,6); arr(key).push(vals); save(); show(key);
+  function categoryOptions(selected=''){const cats=(ctx.data.categories||[]).filter(c=>c.type==='expense');return '<option value="">بدون اتصال به دسته</option>'+cats.map(c=>'<option value="'+esc(c.id)+'" '+(c.id===selected?'selected':'')+'>'+esc(c.name)+'</option>').join('');}
+  function edit(key,id=null){
+    const old=id?arr(key).find(x=>x.id===id):null, modal=document.createElement('div');modal.className='overlay open';modal.style.zIndex='1000';
+    const inputs=fields[key].map(([field,label])=>{if(field==='categoryId')return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'" required>'+categoryOptions(old?.categoryId||'')+'</select></div>';const numeric=['total','count','paid','limit','amount','quantity','price','initialPrice'].includes(field),value=old?.[field]??(field==='status'?'open':field==='kind'?(key==='checks'?'in':'receivable'):'');return '<div class="field"><label>'+esc(label)+'</label><input name="'+field+'" '+(numeric?'type="number" inputmode="decimal" min="0" step="any"':'type="text"')+' value="'+esc(value)+'" required /></div>';}).join('');
+    modal.innerHTML='<div class="modal small-modal"><div class="modal-head"><h3>'+(old?'ویرایش مورد':'افزودن مورد')+'</h3><button class="icon-btn" data-x>×</button></div><form id="financeEditor">'+inputs+'<div class="modal-foot"><button type="button" class="btn soft" data-x>انصراف</button><button class="btn primary" type="submit">ذخیره</button></div></form></div>';document.body.appendChild(modal);
+    const close=()=>modal.remove();modal.querySelectorAll('[data-x]').forEach(b=>b.onclick=close);modal.addEventListener('mousedown',e=>{if(e.target===modal)close();});
+    modal.querySelector('form').onsubmit=e=>{e.preventDefault();const vals={};for(const [field] of fields[key]){const el=modal.querySelector('[name="'+field+'"]');vals[field]=['total','count','paid','limit','amount','quantity','price','initialPrice'].includes(field)?Number(el.value):el.value.trim();}
+      if(Object.entries(vals).some(([k,v])=>['total','count','paid','limit','amount','quantity','price','initialPrice'].includes(k)&&(!Number.isFinite(v)||v<0))){alert('مقادیر عددی باید معتبر و غیرمنفی باشند.');return;}if(key==='budgets'&&!vals.categoryId){alert('برای بودجه یک دسته‌بندی انتخاب کنید.');return;}if(old)Object.assign(old,vals);else arr(key).push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),...vals});save();close();show(key);};
+    modal.querySelector('input,select')?.focus();
   }
+  function add(key){edit(key);}
   function remove(key,id){if(!confirm('این مورد حذف شود؟'))return;ctx.data[key]=arr(key).filter(x=>x.id!==id);save();show(key);}
-  function table(key){
-    const rows=arr(key); if(!rows.length)return '<p class="muted">هنوز موردی ثبت نشده است.</p>';
-    return '<div class="table-wrap"><table class="table"><thead><tr>'+fields[key].map(x=>'<th>'+esc(x[1])+'</th>').join('')+'<th>ارزش/عملیات</th></tr></thead><tbody>'+rows.map(x=>'<tr>'+fields[key].map(([f])=>'<td>'+esc(x[f]??'—')+'</td>').join('')+'<td>'+ (key==='assets'?fa(Number(x.quantity)*Number(x.price))+' · ':'')+'<button class="btn danger" data-del="'+esc(x.id)+'">حذف</button></td></tr>').join('')+'</tbody></table></div>';
-  }
-  function budgetView(){
-    const rows=arr('budgets'); if(!rows.length)return '<p class="muted">برای شروع، بودجه هر دسته یا عنوان را اضافه کنید.</p>';
-    const tx=ctx.data.transactions||[];
-    return rows.map(x=>{const spent=tx.filter(t=>t.type==='expense'&&(t.categoryId===x.title||t.note?.includes(x.title))).reduce((s,t)=>s+Number(t.amount),0);const p=x.limit?Math.min(100,spent/x.limit*100):0;return '<div style="padding:12px 0"><b>'+esc(x.title)+'</b><span style="float:left">'+fa(spent)+' / '+fa(x.limit)+'</span><div style="height:8px;background:var(--border);border-radius:9px;margin-top:10px;overflow:hidden"><div style="height:100%;width:'+p+'%;background:var(--accent,#5b9dff)"></div></div></div>';}).join('');
-  }
+  function table(key){const rows=arr(key);if(!rows.length)return '<p class="muted">هنوز موردی ثبت نشده است.</p>';return '<div class="table-wrap"><table class="table"><thead><tr>'+fields[key].map(x=>'<th>'+esc(x[1])+'</th>').join('')+'<th>ارزش و عملیات</th></tr></thead><tbody>'+rows.map(x=>{const cells=fields[key].map(([f])=>'<td>'+esc(f==='categoryId'?(ctx.data.categories.find(c=>c.id===x[f])?.name||'—'):x[f]??'—')+'</td>').join(''),value=key==='assets'?Number(x.quantity||0)*Number(x.price||0):0,gain=key==='assets'&&Number(x.initialPrice)>0?(Number(x.price)-Number(x.initialPrice))*Number(x.quantity):0;return '<tr>'+cells+'<td>'+(key==='assets'?fa(value)+'<small> · سود/زیان '+fa(gain)+' ('+fa(Number(x.initialPrice)?(Number(x.price)/Number(x.initialPrice)-1)*100:0)+'٪)</small><br>':'')+'<button class="btn soft" data-edit="'+esc(x.id)+'">ویرایش</button> <button class="btn danger" data-del="'+esc(x.id)+'">حذف</button></td></tr>';}).join('')+'</tbody></table></div>';}
+  function budgetView(){const rows=arr('budgets');if(!rows.length)return '<p class="muted">برای شروع، بودجه هر دسته را اضافه کنید.</p>';const tx=ctx.data.transactions||[];return rows.map(x=>{const spent=tx.filter(t=>t.type==='expense'&&t.categoryId===x.categoryId).reduce((s,t)=>s+Number(t.amount),0),p=x.limit?Math.min(100,spent/x.limit*100):0,cat=ctx.data.categories.find(c=>c.id===x.categoryId);return '<div style="padding:12px 0"><b>'+esc(cat?.name||x.title)+'</b><span style="float:left">'+fa(spent)+' / '+fa(x.limit)+'</span><div style="height:8px;background:var(--border);border-radius:9px;margin-top:10px;overflow:hidden"><div style="height:100%;width:'+p+'%;background:var(--accent,#5b9dff)"></div></div><button class="btn soft" data-edit="'+esc(x.id)+'">ویرایش</button> <button class="btn danger" data-del="'+esc(x.id)+'">حذف</button></div>';}).join('');}
   function reminders(){
     const today=new Date();today.setHours(0,0,0,0);const all=[...arr('installments').map(x=>({...x,kind:'قسط'})),...arr('checks').filter(x=>x.status!=='paid').map(x=>({...x,kind:'چک'})),...arr('debts').filter(x=>x.status!=='settled').map(x=>({...x,kind:'طلب/بدهی'}))];
     return all.filter(x=>x.due).map(x=>{const d=new Date(x.due+'T00:00:00');const days=Math.ceil((d-today)/86400000);return {...x,days};}).filter(x=>x.days>=0&&x.days<=30).sort((a,b)=>a.days-b.days);
@@ -56,7 +53,7 @@
     else if(key==='security'){panel.innerHTML='<h3>قفل برنامه</h3><p class="muted">رمز عددی به‌صورت هش‌شده ذخیره می‌شود. در ویندوز می‌توانید Windows Hello را هم فعال کنید.</p><button class="btn primary" id="pinSet">تنظیم / تغییر رمز</button><button class="btn soft" id="pinLock">قفل همین حالا</button><div id="windowsHelloSettings" style="margin-top:14px"></div>'; }
     else {panel.innerHTML='<h3>بررسی به‌روزرسانی</h3><p class="muted" id="updateStatus">برای بررسی نسخه جدید به اینترنت نیاز است.</p><button class="btn primary" id="checkUpdate">بررسی نسخه جدید</button>'; }
     if($('#financeAdd'))$('#financeAdd').onclick=()=>add(key);
-    if(key==='security')setupWindowsHelloSettings();
+    panel.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(key,b.dataset.edit));
     panel.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>remove(key,b.dataset.del));
     $('#notifyEnable')?.addEventListener('click',async()=>{if(!('Notification'in window)){alert('اعلان سیستم در این دستگاه پشتیبانی نمی‌شود.');return;}const p=await Notification.requestPermission();if(p==='granted'){localStorage.setItem('daftar-reminders-enabled','1');notifyDueItems();alert('یادآوری‌ها فعال شدند. هنگام اجرای برنامه، سررسیدهای نزدیک به‌صورت خودکار بررسی می‌شوند؛ برای اعلان هنگام بسته بودن برنامه هنوز زمان‌بندی بومی لازم است.');}else alert('اجازه نمایش اعلان داده نشد.');});
     $('#pinSet')?.addEventListener('click',async()=>{const pin=prompt('رمز عددی حداقل ۴ رقمی را وارد کنید:');if(!pin)return;if(!/^\d{4,12}$/.test(pin)){alert('رمز باید ۴ تا ۱۲ رقم باشد.');return;}const salt=crypto.getRandomValues(new Uint8Array(16));const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:120000,hash:'SHA-256'},key,256);ctx.data.settings.pinSalt=Array.from(salt).join(',');ctx.data.settings.pinHash=Array.from(new Uint8Array(bits)).join(',');save();alert('رمز تنظیم شد.');});
@@ -114,7 +111,16 @@
   function compareVersions(a,b){const x=String(a).replace(/^v/,'').split('.').map(Number),y=String(b).replace(/^v/,'').split('.').map(Number);for(let i=0;i<3;i++){const d=(x[i]||0)-(y[i]||0);if(d)return d;}return 0;}
   async function checkForUpdates(){const status=$('#updateStatus'),button=$('#checkUpdate');if(button)button.disabled=true;if(status)status.textContent='در حال بررسی نسخه منتشرشده…';try{const response=await fetch('https://api.github.com/repos/sarenkaido/drafter/releases/latest',{headers:{Accept:'application/vnd.github+json'}});if(!response.ok)throw new Error('HTTP '+response.status);const release=await response.json();const latest=String(release.tag_name||'').replace(/^v/,'');const current='1.4.2';if(!/^\d+\.\d+\.\d+$/.test(latest))throw new Error('نسخه نامعتبر');if(compareVersions(latest,current)>0){if(status)status.textContent='نسخه جدید '+latest+' منتشر شده است.';let link=$('#openLatestRelease');if(!link){link=document.createElement('a');link.id='openLatestRelease';link.className='btn soft';link.textContent='دریافت نسخه جدید';$('#financePanel').appendChild(link);}link.href=release.html_url||'https://github.com/sarenkaido/drafter/releases/latest';link.target='_blank';link.rel='noopener noreferrer';}else if(status)status.textContent='برنامه به‌روز است. نسخه فعلی: '+current;}catch(e){if(status)status.textContent='بررسی به‌روزرسانی ناموفق بود. اتصال اینترنت را بررسی کنید یا صفحه انتشارها را باز کنید.';let link=$('#openLatestRelease');if(!link){link=document.createElement('a');link.id='openLatestRelease';link.className='btn soft';link.textContent='صفحه انتشارها';$('#financePanel').appendChild(link);}link.href='https://github.com/sarenkaido/drafter/releases/latest';link.target='_blank';link.rel='noopener noreferrer';}finally{if(button)button.disabled=false;}}
   function notifyDueItems(){if(!('Notification'in window)||Notification.permission!=='granted'||localStorage.getItem('daftar-reminders-enabled')!=='1')return;const today=new Date().toISOString().slice(0,10);for(const item of reminders().filter(x=>x.days<=3)){const key='daftar-notified:'+today+':'+item.id;if(localStorage.getItem(key))continue;new Notification('یادآوری دفتر',{body:item.kind+' · '+item.title+' · '+item.due});localStorage.setItem(key,'1');}}
-  function init(context){ctx=context;mount();notifyDueItems();setInterval(notifyDueItems,30*60*1000);}
+  function init(context){ctx=context;mount();mountSettingsTools();notifyDueItems();setInterval(notifyDueItems,30*60*1000);}
+  function mountSettingsTools(){
+    const host=document.querySelector('#financeSettingsTools');if(!host||host.dataset.ready)return;host.dataset.ready='1';
+    host.innerHTML='<div class="card" style="margin-top:16px"><h3>امنیت و قفل برنامه</h3><p class="muted">رمز عددی به‌صورت هش‌شده ذخیره می‌شود.</p><button class="btn primary" id="pinSet">تنظیم / تغییر رمز</button> <button class="btn soft" id="pinLock">قفل همین حالا</button> <button class="btn danger" id="pinRemove">حذف رمز</button><div id="windowsHelloSettings" style="margin-top:12px"></div></div><div class="card" style="margin-top:16px"><h3>به‌روزرسانی برنامه</h3><p class="muted" id="updateStatus">برای بررسی نسخه جدید به اینترنت نیاز است.</p><button class="btn primary" id="checkUpdate">بررسی نسخه جدید</button></div>';
+    setupWindowsHelloSettings();
+    $('#pinSet')?.addEventListener('click',async()=>{const pin=prompt('رمز عددی حداقل ۴ رقمی را وارد کنید:');if(!pin)return;if(!/^\\d{4,12}$/.test(pin)){alert('رمز باید ۴ تا ۱۲ رقم باشد.');return;}const salt=crypto.getRandomValues(new Uint8Array(16));const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:120000,hash:'SHA-256'},key,256);ctx.data.settings.pinSalt=Array.from(salt).join(',');ctx.data.settings.pinHash=Array.from(new Uint8Array(bits)).join(',');save();alert('رمز تنظیم شد.');});
+    $('#pinLock')?.addEventListener('click',()=>lock());
+    $('#pinRemove')?.addEventListener('click',()=>{if(!ctx.data.settings.pinHash)return alert('رمزی تنظیم نشده است.');if(confirm('رمز برنامه حذف شود؟')){delete ctx.data.settings.pinHash;delete ctx.data.settings.pinSalt;save();alert('رمز حذف شد.');}});
+    $('#checkUpdate')?.addEventListener('click',checkForUpdates);
+  }
   function render(){show(active);notifyDueItems();}
   window.DaftarFinance={init,render};
 })();
