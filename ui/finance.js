@@ -1,120 +1,193 @@
-/* Daftar finance tools: local-first companion to the main data store. */
+/* Daftar finance tools */
 (() => {
   const $ = s => document.querySelector(s);
-  let ctx, active = 'installments';
-  const labels = { installments:'اقساط', budgets:'بودجه‌بندی', checks:'چک‌ها', debts:'طلب و بدهی', assets:'دارایی‌ها', reminders:'یادآورها', security:'قفل برنامه', update:'بررسی به‌روزرسانی' };
+  let ctx, active = 'installments', reminderTimer = null;
+  const labels = { installments:'اقساط', budgets:'بودجه‌بندی', checks:'چک‌ها', debts:'طلب و بدهی', assets:'دارایی‌ها' };
+  const numericFields = ['total','count','paid','limit','amount','quantity','price','initialPrice'];
   const fields = {
-    installments:[['title','عنوان قسط'],['total','مبلغ کل'],['count','تعداد اقساط'],['paid','تعداد پرداخت‌شده'],['due','سررسید بعدی (YYYY-MM-DD)']],
-    budgets:[['title','عنوان/دسته'],['limit','سقف بودجه ماهانه']],
-    checks:[['title','شرح چک'],['amount','مبلغ'],['due','سررسید (YYYY-MM-DD)'],['kind','دریافتی یا پرداختی (in/out)'],['status','وضعیت (open/paid)']],
-    debts:[['title','نام شخص / شرح'],['amount','مبلغ'],['due','سررسید (YYYY-MM-DD)'],['kind','طلب یا بدهی (receivable/payable)'],['status','وضعیت (open/settled)']],
-    assets:[['title','نام دارایی (دلار، طلا، نقره...)'],['quantity','مقدار'],['price','قیمت دستی هر واحد'],['unit','واحد (گرم، عدد...)']],
+    installments:[['title','عنوان قسط'],['total','مبلغ کل'],['count','تعداد اقساط'],['paid','تعداد پرداخت‌شده'],['due','سررسید بعدی']],
+    budgets:[['categoryId','دسته‌بندی هزینه'],['limit','سقف بودجه ماهانه']],
+    checks:[['title','شرح چک'],['amount','مبلغ'],['due','سررسید'],['kind','نوع چک'],['status','وضعیت']],
+    debts:[['title','نام شخص / شرح'],['amount','مبلغ'],['due','سررسید'],['kind','نوع حساب'],['status','وضعیت']],
+    assets:[['title','نام دارایی'],['quantity','مقدار'],['unit','واحد'],['initialPrice','قیمت خرید هر واحد'],['price','قیمت فعلی هر واحد']]
   };
   const arr = key => ctx.data[key] || (ctx.data[key] = []);
-  const fa = n => new Intl.NumberFormat('fa-IR').format(Number(n)||0);
+  const fa = n => new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2}).format(Number(n)||0);
   const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const tauri = () => window.__TAURI__;
+  async function invoke(command){const fn=tauri()?.core?.invoke;if(!fn)throw new Error('رابط بومی برنامه در دسترس نیست.');return fn(command);}
+  function save(){ctx.persist();ctx.render();}
   function mount(){
     const nav=$('.nav'); if(!nav || $('#view-finance')) return;
-    const b=document.createElement('button'); b.className='nav-item'; b.dataset.view='finance'; b.innerHTML='<span>▦</span><span>امور مالی</span>'; nav.insertBefore(b,nav.querySelector('[data-view="settings"]'));
-    const section=document.createElement('section'); section.className='view'; section.id='view-finance';
-    section.innerHTML='<div class="card"><div class="card-head"><h3>مدیریت مالی پیشرفته</h3><span class="muted small">اطلاعات به‌صورت محلی ذخیره می‌شوند</span></div><div class="seg finance-tabs" id="financeTabs"></div><div id="financePanel" style="margin-top:18px"></div></div>';
+    const b=document.createElement('button');b.className='nav-item';b.dataset.view='finance';b.innerHTML='<span>▦</span><span>امور مالی</span>';nav.insertBefore(b,nav.querySelector('[data-view="settings"]'));
+    const section=document.createElement('section');section.className='view';section.id='view-finance';
+    section.innerHTML='<div class="card finance-shell"><div class="finance-heading"><div><span class="finance-eyebrow">DAFTAR FINANCE</span><h2>مدیریت مالی</h2><p class="muted">اقساط، بودجه‌ها، چک‌ها، حساب‌ها و دارایی‌ها در یک نگاه</p></div><span class="finance-local">ذخیره‌سازی محلی</span></div><div class="finance-overview" id="financeOverview"></div><div class="seg finance-tabs" id="financeTabs"></div><div id="financePanel" style="margin-top:18px"></div></div>';
     $('.main').appendChild(section);
-    const lockScreen=document.createElement('div');lockScreen.id='financeLockScreen';lockScreen.innerHTML='<div class="card"><h2>دفتر قفل است</h2><p>برای ادامه هویت خود را تأیید کنید.</p><button class="btn primary" id="financeHelloUnlock" style="display:none">ورود با Windows Hello</button><p id="financeHelloError" class="muted"></p><div class="muted" style="margin:12px 0">یا با رمز ورود ادامه دهید:</div><input id="financePinInput" type="password" inputmode="numeric" autocomplete="current-password" placeholder="رمز ورود"><button class="btn primary" id="financeUnlock">باز کردن قفل</button><p id="financePinError" class="muted"></p></div>';document.body.appendChild(lockScreen);
-    $('#financeUnlock').onclick=unlock;
-    initWindowsHello();
-    $('#financePinInput').addEventListener('keydown',e=>{if(e.key==='Enter')unlock();});
+    const lockScreen=document.createElement('div');lockScreen.id='financeLockScreen';lockScreen.innerHTML='<div class="card"><div class="finance-lock-mark">⌑</div><h2>دفتر قفل است</h2><p>برای ادامه، هویت خود را تأیید کنید.</p><button class="btn primary" id="financeBioUnlock" style="display:none">باز کردن با اثر انگشت / بیومتریک</button><button class="btn soft" id="financeHelloUnlock" style="display:none">ورود با Windows Hello</button><p id="financeHelloError" class="muted"></p><div class="muted" style="margin:8px 0">یا با رمز ورود ادامه دهید:</div><input id="financePinInput" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="current-password" placeholder="رمز عددی"><button class="btn primary" id="financeUnlock">باز کردن قفل</button><p id="financePinError" class="muted"></p></div>';document.body.appendChild(lockScreen);
+    $('#financeUnlock').onclick=unlock;$('#financePinInput').addEventListener('keydown',e=>{if(e.key==='Enter')unlock();});
+    initWindowsHello();initBiometricUnlock();
     b.onclick=()=>ctx.go('finance');
     Object.entries(labels).forEach(([k,v])=>{const x=document.createElement('button');x.dataset.tab=k;x.textContent=v;$('#financeTabs').appendChild(x);x.onclick=()=>show(k);});
   }
-  function save(){ctx.persist();ctx.render();}
-  function add(key){
-    const vals={}; for(const [field,label] of fields[key]){
-      const v=prompt(label); if(v===null)return; vals[field]=['total','count','paid','limit','amount','quantity','price'].includes(field)?Number(v):v.trim();
-      if(['total','count','limit','amount','quantity','price'].includes(field)&&(!Number.isFinite(vals[field])||vals[field]<0)){alert('مقدار عددی معتبر وارد کنید');return;}
+  function categoryOptions(selected=''){
+    const cats=(ctx.data.categories||[]).filter(c=>c.type==='expense');
+    return '<option value="">انتخاب دسته‌بندی</option>'+cats.map(c=>'<option value="'+esc(c.id)+'" '+(c.id===selected?'selected':'')+'>'+esc(c.name)+'</option>').join('');
+  }
+  function inputFor(key,field,label,old){
+    if(field==='categoryId')return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'" required>'+categoryOptions(old?.categoryId||'')+'</select></div>';
+    if(field==='kind'){
+      const opts=key==='checks'?[['in','دریافتی'],['out','پرداختی']]:[['receivable','طلب'],['payable','بدهی']];
+      return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+((old?.[field]||opts[0][0])===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';
     }
-    vals.id=Date.now().toString(36)+Math.random().toString(36).slice(2,6); arr(key).push(vals); save(); show(key);
+    if(field==='status'){
+      const opts=key==='checks'?[['open','باز'],['paid','پرداخت‌شده']]:[['open','باز'],['settled','تسویه‌شده']];
+      return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+((old?.[field]||'open')===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';
+    }
+    const numeric=numericFields.includes(field),integer=['count','paid'].includes(field),date=field==='due',value=old?.[field]??'';
+    return '<div class="field"><label>'+esc(label)+'</label><input name="'+field+'" '+(numeric?'type="number" inputmode="decimal" min="0" step="'+(integer?'1':'any')+'"':date?'type="date"':'type="text"')+' value="'+esc(value)+'" required /></div>';
   }
+  function edit(key,id=null){
+    const old=id?arr(key).find(x=>x.id===id):null,modal=document.createElement('div');modal.className='overlay open';modal.style.zIndex='1000';
+    const inputs=fields[key].map(([f,l])=>inputFor(key,f,l,old)).join('');
+    modal.innerHTML='<div class="modal small-modal finance-editor"><div class="modal-head"><div><span class="finance-eyebrow">DAFTAR FINANCE</span><h3>'+(old?'ویرایش':'افزودن')+' '+labels[key]+'</h3></div><button class="icon-btn" data-x>×</button></div><form id="financeEditor"><div class="finance-form-grid">'+inputs+'</div><div class="modal-foot"><button type="button" class="btn soft" data-x>انصراف</button><button class="btn primary" type="submit">ذخیره تغییرات</button></div></form></div>';
+    document.body.appendChild(modal);const close=()=>modal.remove();modal.querySelectorAll('[data-x]').forEach(b=>b.onclick=close);modal.addEventListener('mousedown',e=>{if(e.target===modal)close();});
+    modal.querySelector('form').onsubmit=e=>{
+      e.preventDefault();const vals={};for(const [f] of fields[key]){const el=modal.querySelector('[name="'+f+'"]');vals[f]=numericFields.includes(f)?Number(el.value):el.value.trim();}
+      if(Object.entries(vals).some(([k,v])=>numericFields.includes(k)&&(!Number.isFinite(v)||v<0))){alert('مقادیر عددی باید معتبر و غیرمنفی باشند.');return;}
+      if(key==='budgets'&&!vals.categoryId){alert('برای بودجه حتماً یک دسته‌بندی انتخاب کنید.');return;}
+      if(key==='installments'&&(vals.paid>vals.count)){alert('تعداد اقساط پرداخت‌شده نمی‌تواند بیشتر از کل اقساط باشد.');return;}
+      if(old)Object.assign(old,vals);else arr(key).push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),...vals});
+      save();close();show(key);
+    };
+    modal.querySelector('input,select')?.focus();
+  }
+  function add(key){edit(key);}
   function remove(key,id){if(!confirm('این مورد حذف شود؟'))return;ctx.data[key]=arr(key).filter(x=>x.id!==id);save();show(key);}
-  function table(key){
-    const rows=arr(key); if(!rows.length)return '<p class="muted">هنوز موردی ثبت نشده است.</p>';
-    return '<div class="table-wrap"><table class="table"><thead><tr>'+fields[key].map(x=>'<th>'+esc(x[1])+'</th>').join('')+'<th>ارزش/عملیات</th></tr></thead><tbody>'+rows.map(x=>'<tr>'+fields[key].map(([f])=>'<td>'+esc(x[f]??'—')+'</td>').join('')+'<td>'+ (key==='assets'?fa(Number(x.quantity)*Number(x.price))+' · ':'')+'<button class="btn danger" data-del="'+esc(x.id)+'">حذف</button></td></tr>').join('')+'</tbody></table></div>';
+  function assetResult(x){
+    const qty=Number(x.quantity)||0,now=Number(x.price)||0,buy=Number(x.initialPrice)||0,value=qty*now,gain=buy>0?(now-buy)*qty:null,pct=buy>0?(now/buy-1)*100:null;
+    return '<div class="asset-result"><div><span>ارزش فعلی</span><strong>'+fa(value)+'</strong></div><div><span>سود / زیان</span><strong class="'+(gain===null?'':gain>=0?'positive':'negative')+'">'+(gain===null?'قیمت خرید ثبت نشده':(gain>=0?'+':'')+fa(gain))+'</strong></div><div><span>بازده</span><strong class="'+(pct===null?'':pct>=0?'positive':'negative')+'">'+(pct===null?'—':(pct>=0?'+':'')+fa(pct)+'٪')+'</strong></div></div>';
   }
-  function budgetView(){
-    const rows=arr('budgets'); if(!rows.length)return '<p class="muted">برای شروع، بودجه هر دسته یا عنوان را اضافه کنید.</p>';
-    const tx=ctx.data.transactions||[];
-    return rows.map(x=>{const spent=tx.filter(t=>t.type==='expense'&&(t.categoryId===x.title||t.note?.includes(x.title))).reduce((s,t)=>s+Number(t.amount),0);const p=x.limit?Math.min(100,spent/x.limit*100):0;return '<div style="padding:12px 0"><b>'+esc(x.title)+'</b><span style="float:left">'+fa(spent)+' / '+fa(x.limit)+'</span><div style="height:8px;background:var(--border);border-radius:9px;margin-top:10px;overflow:hidden"><div style="height:100%;width:'+p+'%;background:var(--accent,#5b9dff)"></div></div></div>';}).join('');
+  function recordsView(key){
+    const rows=arr(key);if(!rows.length)return '<div class="finance-empty"><span>◇</span><b>هنوز موردی ثبت نشده است</b><p>برای شروع، اولین مورد را اضافه کنید.</p></div>';
+    return '<div class="finance-record-grid">'+rows.map(x=>{
+      const title=key==='budgets'?(ctx.data.categories.find(c=>c.id===x.categoryId)?.name||'دسته حذف‌شده'):x.title;
+      const details=fields[key].filter(([f])=>!['title','categoryId'].includes(f)).map(([f,l])=>'<div><span>'+esc(l)+'</span><b>'+esc(f==='due'?x[f]||'—':f==='kind'?(x[f]==='in'?'دریافتی':x[f]==='out'?'پرداختی':x[f]==='receivable'?'طلب':'بدهی'):f==='status'?(x[f]==='open'?'باز':x[f]==='paid'?'پرداخت‌شده':'تسویه‌شده'):x[f]??'—')+'</b></div>').join('');
+      let extra='';
+      if(key==='assets')extra=assetResult(x);
+      if(key==='budgets'){
+        const spent=(ctx.data.transactions||[]).filter(t=>t.type==='expense'&&t.categoryId===x.categoryId).reduce((s,t)=>s+Number(t.amount),0),limit=Number(x.limit)||0,p=limit?Math.min(100,spent/limit*100):0;
+        extra='<div class="budget-progress"><div><span>هزینه‌شده</span><b>'+fa(spent)+' / '+fa(limit)+'</b></div><div class="progress-track"><i style="width:'+p+'%"></i></div><small>'+fa(limit-spent)+' مانده بودجه</small></div>';
+      }
+      return '<article class="finance-record"><div class="finance-record-head"><div><h4>'+esc(title||'بدون عنوان')+'</h4><small>'+esc(key==='budgets'?'بودجه دسته‌بندی‌شده':labels[key])+'</small></div><span class="finance-record-icon">'+(key==='assets'?'◇':key==='budgets'?'◫':key==='checks'?'▤':key==='debts'?'⇄':'◷')+'</span></div><div class="finance-record-details">'+details+'</div>'+extra+'<div class="finance-record-actions"><button class="btn soft" data-edit="'+esc(x.id)+'">ویرایش</button><button class="btn danger" data-del="'+esc(x.id)+'">حذف</button></div></article>';
+    }).join('')+'</div>';
   }
   function reminders(){
-    const today=new Date();today.setHours(0,0,0,0);const all=[...arr('installments').map(x=>({...x,kind:'قسط'})),...arr('checks').filter(x=>x.status!=='paid').map(x=>({...x,kind:'چک'})),...arr('debts').filter(x=>x.status!=='settled').map(x=>({...x,kind:'طلب/بدهی'}))];
-    return all.filter(x=>x.due).map(x=>{const d=new Date(x.due+'T00:00:00');const days=Math.ceil((d-today)/86400000);return {...x,days};}).filter(x=>x.days>=0&&x.days<=30).sort((a,b)=>a.days-b.days);
+    const today=new Date();today.setHours(0,0,0,0);
+    const all=[...arr('installments').map(x=>({...x,kindLabel:'قسط'})),...arr('checks').filter(x=>x.status!=='paid').map(x=>({...x,kindLabel:'چک'})),...arr('debts').filter(x=>x.status!=='settled').map(x=>({...x,kindLabel:'طلب/بدهی'}))];
+    return all.filter(x=>x.due).map(x=>{const d=new Date(x.due+'T00:00:00'),days=Math.ceil((d-today)/86400000);return {...x,days};}).filter(x=>x.days>=0&&x.days<=30).sort((a,b)=>a.days-b.days);
+  }
+  function renderOverview(){
+    const el=$('#financeOverview');if(!el)return;
+    const assets=arr('assets').reduce((s,x)=>s+Number(x.quantity||0)*Number(x.price||0),0);
+    const open=arr('checks').filter(x=>x.status!=='paid').length+arr('debts').filter(x=>x.status!=='settled').length;
+    el.innerHTML=[['اقساط فعال',arr('installments').length],['بودجه‌ها',arr('budgets').length],['چک و حساب باز',open],['ارزش دارایی‌ها',fa(assets)]].map(([a,b])=>'<div class="finance-stat"><span>'+a+'</span><strong>'+b+'</strong></div>').join('');
   }
   function show(key){
-    active=key; $('#financeTabs').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.tab===key));
-    const panel=$('#financePanel');
-    if(fields[key])panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h3>'+labels[key]+'</h3><button class="btn primary" id="financeAdd">افزودن مورد</button></div>'+ (key==='budgets'?budgetView():table(key));
-    else if(key==='reminders'){const r=reminders();panel.innerHTML='<h3>سررسیدهای ۳۰ روز آینده</h3>'+ (r.length?r.map(x=>'<p>'+esc(x.kind)+' · '+esc(x.title)+' — '+esc(x.due)+' ('+(x.days===0?'امروز':fa(x.days)+' روز دیگر')+')</p>').join(''):'<p class="muted">سررسید نزدیکی ثبت نشده است.</p>')+'<button class="btn soft" id="notifyEnable">فعال‌سازی اعلان‌ها</button>'; }
-    else if(key==='security'){panel.innerHTML='<h3>قفل برنامه</h3><p class="muted">رمز عددی به‌صورت هش‌شده ذخیره می‌شود. در ویندوز می‌توانید Windows Hello را هم فعال کنید.</p><button class="btn primary" id="pinSet">تنظیم / تغییر رمز</button><button class="btn soft" id="pinLock">قفل همین حالا</button><div id="windowsHelloSettings" style="margin-top:14px"></div>'; }
-    else {panel.innerHTML='<h3>بررسی به‌روزرسانی</h3><p class="muted" id="updateStatus">برای بررسی نسخه جدید به اینترنت نیاز است.</p><button class="btn primary" id="checkUpdate">بررسی نسخه جدید</button>'; }
-    if($('#financeAdd'))$('#financeAdd').onclick=()=>add(key);
-    if(key==='security')setupWindowsHelloSettings();
+    active=key;$('#financeTabs').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.tab===key));
+    const panel=$('#financePanel');panel.innerHTML='<div class="finance-panel-head"><div><h3>'+labels[key]+'</h3><p class="muted">'+(key==='assets'?'قیمت خرید و قیمت روز را ثبت کنید تا سود و زیان محاسبه شود.':key==='budgets'?'هر بودجه به یک دسته هزینه متصل است.':'اطلاعات را ثبت کنید و هر زمان خواستید ویرایش کنید.')+'</p></div><button class="btn primary" id="financeAdd">＋ افزودن</button></div>'+recordsView(key);
+    $('#financeAdd').onclick=()=>add(key);
+    panel.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(key,b.dataset.edit));
     panel.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>remove(key,b.dataset.del));
-    $('#notifyEnable')?.addEventListener('click',async()=>{if(!('Notification'in window)){alert('اعلان سیستم در این دستگاه پشتیبانی نمی‌شود.');return;}const p=await Notification.requestPermission();if(p==='granted'){localStorage.setItem('daftar-reminders-enabled','1');notifyDueItems();alert('یادآوری‌ها فعال شدند. هنگام اجرای برنامه، سررسیدهای نزدیک به‌صورت خودکار بررسی می‌شوند؛ برای اعلان هنگام بسته بودن برنامه هنوز زمان‌بندی بومی لازم است.');}else alert('اجازه نمایش اعلان داده نشد.');});
-    $('#pinSet')?.addEventListener('click',async()=>{const pin=prompt('رمز عددی حداقل ۴ رقمی را وارد کنید:');if(!pin)return;if(!/^\d{4,12}$/.test(pin)){alert('رمز باید ۴ تا ۱۲ رقم باشد.');return;}const salt=crypto.getRandomValues(new Uint8Array(16));const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:120000,hash:'SHA-256'},key,256);ctx.data.settings.pinSalt=Array.from(salt).join(',');ctx.data.settings.pinHash=Array.from(new Uint8Array(bits)).join(',');save();alert('رمز تنظیم شد.');});
-    $('#pinLock')?.addEventListener('click',()=>lock());
-    $('#checkUpdate')?.addEventListener('click',checkForUpdates);
+    renderOverview();
   }
-  const isWindows = /Windows/i.test(navigator.userAgent);
-  async function invokeNative(command){
-    const invoke=window.__TAURI__?.core?.invoke;
-    if(!invoke)throw new Error('رابط بومی برنامه در دسترس نیست.');
-    return invoke(command);
-  }
+  const isWindows=/Windows/i.test(navigator.userAgent);
   async function initWindowsHello(){
-    const button=$('#financeHelloUnlock');
-    if(!button||!isWindows)return;
+    const button=$('#financeHelloUnlock');if(!button||!isWindows)return;
+    try{if(await invoke('windows_hello_available')){button.style.display='inline-flex';button.onclick=async()=>{button.disabled=true;$('#financeHelloError').textContent='در انتظار تأیید Windows Hello…';try{if(await invoke('windows_hello_verify'))unlockSuccess();else $('#financeHelloError').textContent='تأیید انجام نشد؛ با رمز ورود ادامه دهید.';}catch(e){$('#financeHelloError').textContent='Windows Hello در دسترس نیست.';}finally{button.disabled=false;}};}}catch(e){}
+  }
+  async function initBiometricUnlock(){
+    const button=$('#financeBioUnlock');if(!button)return;
+    try{const available=await invoke('biometric_available');if(available&&ctx.data.settings.biometricEnabled){button.style.display='inline-flex';button.onclick=async()=>{button.disabled=true;$('#financeHelloError').textContent='در انتظار تأیید بیومتریک…';try{if(await invoke('biometric_verify'))unlockSuccess();else $('#financeHelloError').textContent='تأیید انجام نشد؛ با رمز ادامه دهید.';}catch(e){$('#financeHelloError').textContent='بیومتریک ناموفق بود؛ با رمز ادامه دهید.';}finally{button.disabled=false;}};}}catch(e){}
+  }
+  function unlockSuccess(){$('#financeLockScreen').classList.remove('visible');$('#financePinError').textContent='';$('#financeHelloError').textContent='';}
+  async function verifyPin(pin){
+    const s=ctx.data.settings;if(!s.pinHash||!/^\d{4,12}$/.test(pin))return false;
+    const salt=new Uint8Array(s.pinSalt.split(',').map(Number)),key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']),bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:120000,hash:'SHA-256'},key,256);
+    return Array.from(new Uint8Array(bits)).join(',')===s.pinHash;
+  }
+  async function lock(){if(!ctx.data.settings.pinHash){alert('ابتدا رمز برنامه را تنظیم کنید.');return;}$('#financeLockScreen').classList.add('visible');$('#financePinInput').value='';$('#financePinInput').focus();initBiometricUnlock();}
+  async function unlock(){if(await verifyPin($('#financePinInput').value))unlockSuccess();else{$('#financePinError').textContent='رمز اشتباه است.';$('#financePinInput').value='';}}
+  function compareVersions(a,b){const x=String(a).replace(/^v/,'').split('.').map(Number),y=String(b).replace(/^v/,'').split('.').map(Number);for(let i=0;i<3;i++){const d=(x[i]||0)-(y[i]||0);if(d)return d;}return 0;}
+  async function checkForUpdates(){
+    const status=$('#updateStatus'),button=$('#checkUpdate');if(button)button.disabled=true;if(status)status.textContent='در حال بررسی نسخه منتشرشده…';
+    try{const response=await fetch('https://api.github.com/repos/sarenkaido/drafter/releases/latest',{headers:{Accept:'application/vnd.github+json'}});if(!response.ok)throw new Error('HTTP '+response.status);const release=await response.json(),latest=String(release.tag_name||'').replace(/^v/,'');const current='1.4.3';
+      if(!/^\d+\.\d+\.\d+$/.test(latest))throw new Error('نسخه نامعتبر');
+      if(compareVersions(latest,current)>0){if(status)status.textContent='نسخه جدید '+latest+' منتشر شده است.';let link=$('#openLatestRelease');if(!link){link=document.createElement('a');link.id='openLatestRelease';link.className='btn soft';link.textContent='دریافت نسخه جدید';status?.parentElement?.appendChild(link);}link.href=release.html_url||'https://github.com/sarenkaido/drafter/releases/latest';link.target='_blank';link.rel='noopener noreferrer';}
+      else if(status)status.textContent='برنامه به‌روز است. نسخه فعلی: '+current;
+    }catch(e){if(status)status.textContent='بررسی به‌روزرسانی ناموفق بود. اتصال اینترنت را بررسی کنید.';let link=$('#openLatestRelease');if(!link){link=document.createElement('a');link.id='openLatestRelease';link.className='btn soft';link.textContent='صفحه انتشارها';status?.parentElement?.appendChild(link);}link.href='https://github.com/sarenkaido/drafter/releases/latest';link.target='_blank';link.rel='noopener noreferrer';}
+    finally{if(button)button.disabled=false;}
+  }
+  function localDay(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+  async function sendReminder(item){
+    const api=tauri()?.notification;
+    if(api){const granted=await api.isPermissionGranted();if(!granted)throw new Error('اجازه اعلان داده نشده است؛ از تنظیمات فعال‌سازی اعلان را دوباره انجام دهید.');api.sendNotification({title:'یادآوری دفتر',body:item.kindLabel+' · '+item.title+' · '+item.due});return;}
+    if('Notification'in window&&Notification.permission==='granted'){new Notification('یادآوری دفتر',{body:item.kindLabel+' · '+item.title+' · '+item.due});return;}
+    throw new Error('اعلان سیستم در این دستگاه در دسترس نیست.');
+  }
+  async function notifyDueItems(){
+    if(localStorage.getItem('daftar-reminders-enabled')!=='1')return;
+    const today=localDay();
+    for(const item of reminders().filter(x=>x.days<=3)){
+      const key='daftar-notified:'+today+':'+item.id;if(localStorage.getItem(key))continue;
+      try{await sendReminder(item);localStorage.setItem(key,'1');}catch(e){console.warn('Daftar reminder:',e);break;}
+    }
+  }
+  async function enableNotifications(){
+    const api=tauri()?.notification;
     try{
-      const available=await invokeNative('windows_hello_available');
-      if(available){button.style.display='inline-flex';button.onclick=async()=>{
-        button.disabled=true;$('#financeHelloError').textContent='در انتظار تأیید Windows Hello…';
-        try{const verified=await invokeNative('windows_hello_verify');if(verified){$('#financeLockScreen').classList.remove('visible');$('#financeHelloError').textContent='';}else $('#financeHelloError').textContent='تأیید انجام نشد؛ می‌توانید با رمز ورود ادامه دهید.';}
-        catch(e){$('#financeHelloError').textContent='Windows Hello در دسترس نیست؛ با رمز ورود وارد شوید.';}
-        finally{button.disabled=false;}
-      };}
-    }catch(e){/* PIN remains available if the native API is unavailable. */}
+      if(api){let granted=await api.isPermissionGranted();if(!granted)granted=(await api.requestPermission())==='granted';if(!granted)throw new Error('اجازه اعلان داده نشد.');}
+      else if('Notification'in window){const p=await Notification.requestPermission();if(p!=='granted')throw new Error('اجازه اعلان داده نشد.');}
+      else throw new Error('اعلان سیستم در این دستگاه پشتیبانی نمی‌شود.');
+      localStorage.setItem('daftar-reminders-enabled','1');$('#reminderStatus').textContent='یادآوری‌ها فعال هستند؛ اعلان سررسیدهای سه روز آینده نمایش داده می‌شود.';await notifyDueItems();
+    }catch(e){$('#reminderStatus').textContent=String(e.message||e);}
+  }
+  async function configureBiometric(){
+    const status=$('#biometricStatus');status.textContent='در حال بررسی حسگر…';
+    try{const available=await invoke('biometric_available');if(!available){status.textContent='حسگر بیومتریک در این دستگاه در دسترس نیست.';return;}
+      await invoke('biometric_verify');ctx.data.settings.biometricEnabled=true;save();status.textContent='ورود بیومتریک فعال شد؛ رمز عددی همچنان به‌عنوان راه جایگزین باقی می‌ماند.';initBiometricUnlock();
+    }catch(e){status.textContent='فعال‌سازی بیومتریک لغو شد یا در دسترس نیست. رمز عددی همچنان فعال است.';}
+  }
+  function renderSettingsTools(){
+    const reminderHost=$('#settingsReminders');if(reminderHost){const items=reminders();reminderHost.innerHTML=items.length?items.map(x=>'<div class="reminder-row"><div><b>'+esc(x.title)+'</b><small>'+esc(x.kindLabel)+' · '+esc(x.due)+'</small></div><strong>'+(x.days===0?'امروز':fa(x.days)+' روز دیگر')+'</strong></div>').join(''):'<p class="muted">سررسیدی در ۳۰ روز آینده وجود ندارد.</p>';}
+    const status=$('#reminderStatus');if(status&&localStorage.getItem('daftar-reminders-enabled')==='1')status.textContent='یادآوری‌ها فعال هستند.';
+  }
+  function mountSettingsTools(){
+    const host=$('#financeSettingsTools');if(!host||host.dataset.ready)return;host.dataset.ready='1';
+    host.innerHTML='<div class="card settings-tool-card"><div class="card-head"><div><h3>امنیت و قفل برنامه</h3><p class="muted small">رمز عددی هش‌شده و ورود بیومتریک دستگاه</p></div><span class="settings-tool-icon">⌑</span></div><div class="settings-tool-actions"><button class="btn primary" id="pinSet">تنظیم / تغییر رمز</button><button class="btn soft" id="pinLock">قفل همین حالا</button><button class="btn danger" id="pinRemove">حذف رمز</button><button class="btn soft" id="biometricEnable">فعال‌سازی بیومتریک</button><button class="btn soft" id="biometricDisable">غیرفعال‌سازی بیومتریک</button></div><p class="muted small" id="biometricStatus"></p><div id="windowsHelloSettings"></div></div><div class="card settings-tool-card"><div class="card-head"><div><h3>یادآوری سررسیدها</h3><p class="muted small">اقساط، چک‌ها و طلب/بدهی‌های نزدیک</p></div><span class="settings-tool-icon">◷</span></div><div id="settingsReminders"></div><div class="settings-tool-actions"><button class="btn primary" id="notifyEnable">فعال‌سازی اعلان‌های سیستم</button></div><p class="muted small" id="reminderStatus"></p></div><div class="card settings-tool-card"><div class="card-head"><div><h3>به‌روزرسانی برنامه</h3><p class="muted small">بررسی آخرین نسخه منتشرشده در GitHub</p></div><span class="settings-tool-icon">↻</span></div><p class="muted small" id="updateStatus">برای بررسی نسخه جدید به اینترنت نیاز است.</p><div class="settings-tool-actions"><button class="btn primary" id="checkUpdate">بررسی نسخه جدید</button></div></div>';
+    setupWindowsHelloSettings();
+    $('#pinSet').onclick=async()=>{const pin=prompt('رمز عددی حداقل ۴ رقمی را وارد کنید:');if(!pin)return;if(!/^\d{4,12}$/.test(pin)){alert('رمز باید ۴ تا ۱۲ رقم باشد.');return;}const salt=crypto.getRandomValues(new Uint8Array(16)),key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']),bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:120000,hash:'SHA-256'},key,256);ctx.data.settings.pinSalt=Array.from(salt).join(',');ctx.data.settings.pinHash=Array.from(new Uint8Array(bits)).join(',');save();alert('رمز تنظیم شد.');};
+    $('#pinLock').onclick=()=>lock();
+    $('#pinRemove').onclick=()=>{if(!ctx.data.settings.pinHash)return alert('رمزی تنظیم نشده است.');if(confirm('رمز برنامه حذف شود؟')){delete ctx.data.settings.pinHash;delete ctx.data.settings.pinSalt;ctx.data.settings.biometricEnabled=false;save();alert('رمز و ورود بیومتریک حذف شدند.');}};
+    $('#biometricEnable').onclick=configureBiometric;
+    $('#biometricDisable').onclick=()=>{ctx.data.settings.biometricEnabled=false;save();$('#biometricStatus').textContent='ورود بیومتریک غیرفعال شد؛ رمز عددی همچنان قابل استفاده است.';};
+    $('#notifyEnable').onclick=enableNotifications;
+    $('#checkUpdate').onclick=checkForUpdates;
+    renderSettingsTools();
   }
   async function setupWindowsHelloSettings(){
     const host=$('#windowsHelloSettings');if(!host||!isWindows)return;
-    host.innerHTML='<p class="muted">در حال بررسی Windows Hello…</p>';
-    try{
-      const available=await invokeNative('windows_hello_available');
-      host.innerHTML=available
-        ? '<p>Windows Hello روی این دستگاه آماده استفاده است.</p><button class="btn soft" id="helloTest">آزمایش ورود بیومتریک</button><p class="muted" id="helloTestStatus"></p>'
-        : '<p class="muted">Windows Hello تنظیم نشده یا روی این دستگاه در دسترس نیست. از تنظیمات Windows گزینه Sign-in options را بررسی کنید؛ رمز دفتر همچنان فعال است.</p>';
-      $('#helloTest')?.addEventListener('click',async()=>{
-        const status=$('#helloTestStatus');status.textContent='در انتظار تأیید…';
-        try{status.textContent=(await invokeNative('windows_hello_verify'))?'تأیید Windows Hello موفق بود.':'تأیید لغو شد یا ناموفق بود.';}
-        catch(e){status.textContent='خطا در اجرای Windows Hello؛ رمز دفتر همچنان قابل استفاده است.';}
-      });
-    }catch(e){host.innerHTML='<p class="muted">امکان بررسی Windows Hello وجود ندارد؛ ورود با رمز فعال است.</p>';}
+    try{const available=await invoke('windows_hello_available');host.innerHTML=available?'<p class="muted small">Windows Hello روی این دستگاه آماده است.</p><button class="btn soft" id="helloTest">آزمایش Windows Hello</button><p class="muted small" id="helloTestStatus"></p>':'<p class="muted small">Windows Hello در این دستگاه در دسترس نیست؛ رمز عددی قابل استفاده است.</p>';
+      $('#helloTest')?.addEventListener('click',async()=>{const s=$('#helloTestStatus');s.textContent='در انتظار تأیید…';try{s.textContent=(await invoke('windows_hello_verify'))?'تأیید موفق بود.':'تأیید لغو شد.';}catch(e){s.textContent='خطا در اجرای Windows Hello.';}});
+    }catch(e){host.innerHTML='<p class="muted small">امکان بررسی Windows Hello وجود ندارد.</p>';}
   }
-  async function verifyPin(pin){
-    const s=ctx.data.settings;if(!s.pinHash||!/^\d{4,12}$/.test(pin))return false;
-    const salt=new Uint8Array(s.pinSalt.split(',').map(Number));const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:120000,hash:'SHA-256'},key,256);
-    return Array.from(new Uint8Array(bits)).join(',')===s.pinHash;
+  function render(){
+    renderOverview();
+    if(ctx.view==='settings'){renderSettingsTools();return;}
+    show(active);notifyDueItems();
   }
-  async function lock(){
-    if(!ctx.data.settings.pinHash){alert('ابتدا رمز برنامه را تنظیم کنید.');return;}
-    $('#financeLockScreen').classList.add('visible');$('#financePinInput').value='';$('#financePinInput').focus();
+  function init(context){
+    ctx=context;mount();mountSettingsTools();renderOverview();notifyDueItems();
+    if(!reminderTimer)reminderTimer=setInterval(notifyDueItems,30*60*1000);
   }
-  async function unlock(){
-    const ok=await verifyPin($('#financePinInput').value);
-    if(!ok){$('#financePinError').textContent='رمز اشتباه است.';$('#financePinInput').value='';return;}
-    $('#financeLockScreen').classList.remove('visible');$('#financePinError').textContent='';
-  }
-  function compareVersions(a,b){const x=String(a).replace(/^v/,'').split('.').map(Number),y=String(b).replace(/^v/,'').split('.').map(Number);for(let i=0;i<3;i++){const d=(x[i]||0)-(y[i]||0);if(d)return d;}return 0;}
-  async function checkForUpdates(){const status=$('#updateStatus'),button=$('#checkUpdate');if(button)button.disabled=true;if(status)status.textContent='در حال بررسی نسخه منتشرشده…';try{const response=await fetch('https://api.github.com/repos/sarenkaido/drafter/releases/latest',{headers:{Accept:'application/vnd.github+json'}});if(!response.ok)throw new Error('HTTP '+response.status);const release=await response.json();const latest=String(release.tag_name||'').replace(/^v/,'');const current='1.4.1';if(!/^\d+\.\d+\.\d+$/.test(latest))throw new Error('نسخه نامعتبر');if(compareVersions(latest,current)>0){if(status)status.textContent='نسخه جدید '+latest+' منتشر شده است.';let link=$('#openLatestRelease');if(!link){link=document.createElement('a');link.id='openLatestRelease';link.className='btn soft';link.textContent='دریافت نسخه جدید';$('#financePanel').appendChild(link);}link.href=release.html_url||'https://github.com/sarenkaido/drafter/releases/latest';link.target='_blank';link.rel='noopener noreferrer';}else if(status)status.textContent='برنامه به‌روز است. نسخه فعلی: '+current;}catch(e){if(status)status.textContent='بررسی به‌روزرسانی ناموفق بود. اتصال اینترنت را بررسی کنید یا صفحه انتشارها را باز کنید.';let link=$('#openLatestRelease');if(!link){link=document.createElement('a');link.id='openLatestRelease';link.className='btn soft';link.textContent='صفحه انتشارها';$('#financePanel').appendChild(link);}link.href='https://github.com/sarenkaido/drafter/releases/latest';link.target='_blank';link.rel='noopener noreferrer';}finally{if(button)button.disabled=false;}}
-  function notifyDueItems(){if(!('Notification'in window)||Notification.permission!=='granted'||localStorage.getItem('daftar-reminders-enabled')!=='1')return;const today=new Date().toISOString().slice(0,10);for(const item of reminders().filter(x=>x.days<=3)){const key='daftar-notified:'+today+':'+item.id;if(localStorage.getItem(key))continue;new Notification('یادآوری دفتر',{body:item.kind+' · '+item.title+' · '+item.due});localStorage.setItem(key,'1');}}
-  function init(context){ctx=context;mount();notifyDueItems();setInterval(notifyDueItems,30*60*1000);}
-  function render(){show(active);notifyDueItems();}
   window.DaftarFinance={init,render};
 })();
