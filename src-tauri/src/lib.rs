@@ -162,6 +162,46 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+
+// Native biometric support on Android and iOS.
+#[cfg(mobile)]
+#[tauri::command]
+fn biometric_available(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_biometric::BiometricExt;
+    let status = app.biometric().status().map_err(|e| e.to_string())?;
+    Ok(status.is_available)
+}
+
+#[cfg(not(mobile))]
+#[tauri::command]
+fn biometric_available() -> Result<bool, String> {
+    Ok(false)
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn biometric_verify(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_biometric::{AuthOptions, BiometricExt};
+    let options = AuthOptions {
+        allow_device_credential: true,
+        cancel_title: Some("لغو".to_string()),
+        fallback_title: None,
+        title: Some("ورود به دفتر".to_string()),
+        subtitle: Some("برای باز کردن برنامه هویت خود را تأیید کنید.".to_string()),
+        confirmation_required: Some(false),
+    };
+    app.biometric()
+        .authenticate("تأیید هویت برای ورود به دفتر".to_string(), options)
+        .map(|_| true)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(mobile))]
+#[tauri::command]
+fn biometric_verify() -> Result<bool, String> {
+    Ok(false)
+}
+
 // Windows Hello integration for desktop Windows builds.
 #[cfg(windows)]
 #[tauri::command]
@@ -230,6 +270,9 @@ pub fn run() {
             }))
             .plugin(tauri_plugin_opener::init());
     }
+    builder = builder.plugin(tauri_plugin_notification::init());
+    #[cfg(mobile)]
+    { builder = builder.plugin(tauri_plugin_biometric::init()); }
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -310,7 +353,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load_data, save_data, export_file, import_file, open_data_folder, windows_hello_available, windows_hello_verify])
+        .invoke_handler(tauri::generate_handler![load_data, save_data, export_file, import_file, open_data_folder, windows_hello_available, windows_hello_verify, biometric_available, biometric_verify])
         .run(tauri::generate_context!())
         .expect("error while running Daftar");
 }
