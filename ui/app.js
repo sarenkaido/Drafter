@@ -653,7 +653,7 @@
     const ok = await confirmBox(t('set.wipe'), t('wipeText', dg(state.data.transactions.length)), [
       { label: t('cancel'), value: false }, { label: t('wipeYes'), value: true, cls: 'danger' }]);
     if (!ok) return;
-    state.data.transactions = []; persist(); render(); toast(t('wiped'));
+    for (const key of ['transactions','installments','budgets','checks','debts','assets']) state.data[key] = []; persist(); render(); toast('همه اطلاعات مالی پاک شدند.');
   };
 
   // ---------- transaction modal ----------
