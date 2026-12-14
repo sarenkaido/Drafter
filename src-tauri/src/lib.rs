@@ -189,6 +189,9 @@ fn biometric_verify(app: AppHandle) -> Result<bool, String> {
         title: Some("ورود به دفتر".to_string()),
         subtitle: Some("برای باز کردن برنامه هویت خود را تأیید کنید.".to_string()),
         confirmation_required: Some(false),
+        // Encryption fields are unused for sign-in-only biometric authentication.
+        data_to_encrypt: None,
+        data_to_decrypt: None,
     };
     app.biometric()
         .authenticate("تأیید هویت برای ورود به دفتر".to_string(), options)
