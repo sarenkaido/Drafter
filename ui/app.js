@@ -650,7 +650,7 @@
   $$('#sTheme button').forEach(b => b.onclick = () => { state.data.settings.theme = b.dataset.v; applyTheme(); persist(); render(); });
   $('#openFolder').onclick = () => api.openDataFolder();
   $('#wipeBtn').onclick = async () => {
-    const ok = await confirmBox(t('set.wipe'), t('wipeText', dg(state.data.transactions.length)), [
+    const ok = await confirmBox(t('set.wipe'), 'همه تراکنش‌ها، اقساط، بودجه‌ها، چک‌ها، طلب‌ها، بدهی‌ها و دارایی‌ها حذف می‌شوند؛ دسته‌بندی‌ها و تنظیمات باقی می‌مانند.', [
       { label: t('cancel'), value: false }, { label: t('wipeYes'), value: true, cls: 'danger' }]);
     if (!ok) return;
     for (const key of ['transactions','installments','budgets','checks','debts','assets']) state.data[key] = []; persist(); render(); toast('همه اطلاعات مالی پاک شدند.');
