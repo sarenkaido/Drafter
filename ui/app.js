@@ -433,7 +433,7 @@
     if (state.view === 'categories') renderCategories();
     if (state.view === 'reports') renderReports();
     if (state.view === 'settings') renderSettings();
-    if (state.view === 'finance') window.DaftarFinance?.render();
+    if (state.view === 'finance' || state.view === 'settings') window.DaftarFinance?.render();
   }
 
   function txRow(tx, showDate = true) {
