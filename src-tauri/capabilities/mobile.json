@@ -1,0 +1,13 @@
+{
+  "identifier": "mobile-biometric",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "iOS",
+    "android"
+  ],
+  "permissions": [
+    "biometric:default"
+  ]
+}
