@@ -251,7 +251,8 @@ jobs:
           | Windows (installer) | Daftar-Windows-Setup.exe |
           | Windows (portable) | Daftar-Windows-Portable.exe |
           | Android | Daftar-Android.apk |
-          | Linux (any distro) | Daftar-Linux-x86_64.AppImage (with AppImageUpdate support) |\n          | Linux update metadata | Daftar-Linux-x86_64.AppImage.zsync |
+          | Linux (any distro) | Daftar-Linux-x86_64.AppImage (with AppImageUpdate support) |
+          | Linux update metadata | Daftar-Linux-x86_64.AppImage.zsync |
           | Linux (Debian / Ubuntu) | Daftar-Linux-amd64.deb |
           EOF
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Daftar $VER" --notes-file notes.md
