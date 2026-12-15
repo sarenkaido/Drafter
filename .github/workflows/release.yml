@@ -73,7 +73,7 @@ jobs:
       - name: System packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf zsync squashfs-tools
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 20, cache: npm }
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -82,12 +82,53 @@ jobs:
         with: { workspaces: src-tauri }
       - run: npm ci
       - run: npx tauri build --bundles deb appimage
-      - name: Collect
+      - name: Embed AppImage update metadata and generate zsync
+        shell: bash
         run: |
-          mkdir out
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          SOURCE_APPIMAGE=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print -quit)
+          test -n "$SOURCE_APPIMAGE"
+          mkdir -p out "$RUNNER_TEMP/appimage-tool"
+          cp "$SOURCE_APPIMAGE" "$RUNNER_TEMP/original.AppImage"
+          chmod +x "$RUNNER_TEMP/original.AppImage"
+          (cd "$RUNNER_TEMP" && ./original.AppImage --appimage-extract >/dev/null)
+          APPDIR="$RUNNER_TEMP/squashfs-root"
+          DESKTOP_FILE=$(find "$APPDIR" -type f -name '*.desktop' -print -quit)
+          test -n "$DESKTOP_FILE"
+          python3 - "$DESKTOP_FILE" "$VERSION" "$GITHUB_REPOSITORY" <<'PY'
+          import sys
+          from pathlib import Path
+          desktop = Path(sys.argv[1])
+          version, repository = sys.argv[2], sys.argv[3]
+          text = desktop.read_text()
+          metadata = {
+              "X-AppImage-Homepage": f"https://github.com/{repository}",
+              "X-AppImage-Name": "Daftar",
+              "X-AppImage-Version": version,
+              "X-AppImage-Arch": "x86_64",
+              "X-AppImage-UpdateURL": f"https://github.com/{repository}/releases",
+          }
+          lines = [line for line in text.splitlines() if not any(line.startswith(key + "=") for key in metadata)]
+          insert_at = next((i + 1 for i, line in enumerate(lines) if line.strip() and not line.startswith("[") and "=" in line), len(lines))
+          for key, value in metadata.items():
+              lines.insert(insert_at, f"{key}={value}")
+              insert_at += 1
+          desktop.write_text("\n".join(lines) + "\n")
+          PY
+          TOOL="$RUNNER_TEMP/appimagetool-x86_64.AppImage"
+          curl -fL --retry 3 https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -o "$TOOL"
+          chmod +x "$TOOL"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" out/Daftar-Linux-x86_64.AppImage \
+            -u "gh-releases-zsync|sarenkaido|drafter|latest|Daftar-Linux-x86_64.AppImage.zsync"
+          test -s out/Daftar-Linux-x86_64.AppImage
+          test -s out/Daftar-Linux-x86_64.AppImage.zsync
+          ls -lh out
+      - name: Collect Debian package
+        run: |
+          mkdir -p out
           cp src-tauri/target/release/bundle/deb/*.deb out/Daftar-Linux-amd64.deb
-          cp src-tauri/target/release/bundle/appimage/*.AppImage out/Daftar-Linux-x86_64.AppImage
-          ls -la out
+          ls -lh out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: linux, path: out/* }
 
@@ -210,7 +251,7 @@ jobs:
           | Windows (installer) | Daftar-Windows-Setup.exe |
           | Windows (portable) | Daftar-Windows-Portable.exe |
           | Android | Daftar-Android.apk |
-          | Linux (any distro) | Daftar-Linux-x86_64.AppImage |
+          | Linux (any distro) | Daftar-Linux-x86_64.AppImage (with AppImageUpdate support) |\n          | Linux update metadata | Daftar-Linux-x86_64.AppImage.zsync |
           | Linux (Debian / Ubuntu) | Daftar-Linux-amd64.deb |
           EOF
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Daftar $VER" --notes-file notes.md
