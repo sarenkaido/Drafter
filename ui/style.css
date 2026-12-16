@@ -667,3 +667,10 @@ select {
  .settings-tool-actions .btn{flex:1 1 calc(50% - 8px)}
  .asset-result{gap:5px}.asset-result>div{padding:7px}
 }
+
+
+/* Transaction note clear action */
+.tx-note-controls{display:flex;gap:8px;align-items:center}
+.tx-note-controls input{flex:1;min-width:0}
+.tx-note-controls .btn{white-space:nowrap;flex:0 0 auto}
+@media(max-width:760px){.tx-note-controls{align-items:stretch;flex-direction:column}.tx-note-controls .btn{justify-content:center}}
