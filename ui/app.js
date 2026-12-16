@@ -264,8 +264,8 @@
     }
     const safeRows = key => Array.isArray(d[key]) ? d[key].filter(x => x && typeof x === 'object').slice(0, 5000).map(x => {
       const row = { id: SAFE_ID.test(String(x.id)) ? String(x.id) : uid() };
-      for (const k of ['title','due','kind','status','unit','categoryId']) if (typeof x[k] === 'string') row[k] = x[k].slice(0, 120);
-      for (const k of ['total','count','paid','limit','amount','quantity','price','initialPrice']) if (Number.isFinite(Number(x[k])) && Number(x[k]) >= 0 && Number(x[k]) <= 1e15) row[k] = Number(x[k]);
+      for (const k of ['title','due','kind','status','unit','categoryId','phone','accountInfo','interestMode','startDate','interval']) if (typeof x[k] === 'string') row[k] = x[k].slice(0, 120);
+      for (const k of ['total','count','paid','limit','amount','quantity','price','initialPrice','interestRate']) if (Number.isFinite(Number(x[k])) && Number(x[k]) >= 0 && Number(x[k]) <= 1e15) row[k] = Number(x[k]);
       return row;
     }) : [];
     return { version: 1, settings, categories, transactions,
@@ -800,6 +800,7 @@
   }
   $('#txSave').onclick = saveTx;
   $('#txDelete').onclick = () => { closeModal('#txModal'); deleteTx(tm.editing.id); };
+  $('#txNoteClear').onclick = () => { $('#txNote').value = ''; $('#txNote').focus(); };
   $('#addBtn').onclick = () => openTxModal();
   $('#txModal').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveTx(); } });
 
