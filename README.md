@@ -12,7 +12,16 @@
 
 فارسی و انگلیسی · تقویم شمسی و میلادی
 
-<img src="docs/screenshot-dark.png" alt="Daftar on desktop" height="360">&nbsp;&nbsp;<img src="docs/screenshot-mobile.png" alt="Daftar on Android" height="360">
+<p align="center">
+  <img src="docs/screenshot-dark.png" alt="نمای دفتر با پوسته تیره" height="330">
+  <img src="docs/screenshot-light.png" alt="نمای دفتر با پوسته روشن" height="330">
+</p>
+<p align="center">
+  <img src="docs/screenshot-mobile.png" alt="دفتر روی اندروید، فارسی" height="420">
+  <img src="docs/screenshot-mobile-en.png" alt="دفتر روی اندروید، انگلیسی" height="420">
+</p>
+
+[دیدن همه تصاویر و مستندات](docs/)
 
 </div>
 
@@ -31,6 +40,14 @@
 | لینوکس (اوبونتو / دبیان) | [فایل deb](https://github.com/sarenkaido/drafter/releases/latest/download/Daftar-Linux-amd64.deb) | حدود ۲ مگ |
 
 همه‌ی نسخه‌ها: [صفحه‌ی Releases](https://github.com/sarenkaido/drafter/releases) · [حمایت از پروژه](#donate)
+
+## آخرین نسخه و یادداشت انتشار
+
+<kbd>v1.4.4</kbd> آخرین نسخه‌ی منتشرشده است. در این نسخه مدیریت چک‌ها و اقساط کامل‌تر شده، اطلاعات تماس و حساب به طلب و بدهی اضافه شده و ورودی مبالغ مالی خواناتر شده است. بسته‌بندی AppImage لینوکس و فایل به‌روزرسانی تدریجی آن نیز بهبود یافته است.
+
+- [مشاهده و دریافت آخرین انتشار](https://github.com/sarenkaido/drafter/releases/latest)
+- [یادداشت‌های کامل نسخه‌ها از 1.0.0 تا 1.4.4](CHANGELOG.md)
+- [تمام انتشارها و فایل‌های هر نسخه](https://github.com/sarenkaido/drafter/releases)
 
 ## استفاده در ۴ قدم
 
