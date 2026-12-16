@@ -129,6 +129,15 @@ jobs:
           echo "appimagetool exit status: $APPIMAGETOOL_STATUS"
           ls -lah out
           test -s out/Daftar-Linux-x86_64.AppImage
+          # appimagetool may report that zsync generation succeeded without
+          # leaving the sidecar in the requested output directory. Generate
+          # the release sidecar explicitly when it is missing.
+          if [ ! -s out/Daftar-Linux-x86_64.AppImage.zsync ]; then
+            zsyncmake \
+              -u "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Daftar-Linux-x86_64.AppImage" \
+              -o out/Daftar-Linux-x86_64.AppImage.zsync \
+              out/Daftar-Linux-x86_64.AppImage
+          fi
           test -s out/Daftar-Linux-x86_64.AppImage.zsync
       - name: Collect Debian package
         run: |
