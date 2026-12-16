@@ -15,7 +15,7 @@ on:
       publish:
         description: "Publish to the release (uncheck for a test build)"
         type: boolean
-        default: true
+        default: false
 
 # Least privilege: jobs can only read the repo; only "publish" may write releases.
 permissions:
@@ -119,11 +119,17 @@ jobs:
           TOOL="$RUNNER_TEMP/appimagetool-x86_64.AppImage"
           curl -fL --retry 3 https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -o "$TOOL"
           chmod +x "$TOOL"
+          set +e
           APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" out/Daftar-Linux-x86_64.AppImage \
             -u "gh-releases-zsync|sarenkaido|drafter|latest|Daftar-Linux-x86_64.AppImage.zsync"
+          APPIMAGETOOL_STATUS=$?
+          set -e
+          # Some appimagetool builds return a non-zero status after successfully
+          # writing both artifacts; validate the actual outputs before failing.
+          echo "appimagetool exit status: $APPIMAGETOOL_STATUS"
+          ls -lah out
           test -s out/Daftar-Linux-x86_64.AppImage
           test -s out/Daftar-Linux-x86_64.AppImage.zsync
-          ls -lh out
       - name: Collect Debian package
         run: |
           mkdir -p out
