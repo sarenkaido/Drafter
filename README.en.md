@@ -12,7 +12,16 @@ See how much money came in and how much went out. That's it.
 
 English and Persian · Gregorian and Persian calendars
 
-<img src="docs/screenshot-en.png" alt="Daftar on desktop" height="360">&nbsp;&nbsp;<img src="docs/screenshot-mobile-en.png" alt="Daftar on Android" height="360">
+<p align="center">
+  <img src="docs/screenshot-en.png" alt="Daftar desktop interface" height="330">
+  <img src="docs/screenshot-light.png" alt="Daftar light theme" height="330">
+</p>
+<p align="center">
+  <img src="docs/screenshot-mobile-en.png" alt="Daftar on Android, English" height="420">
+  <img src="docs/screenshot-mobile.png" alt="Daftar on Android, Persian" height="420">
+</p>
+
+[Browse all screenshots and documentation](docs/)
 
 </div>
 
@@ -30,6 +39,14 @@ English and Persian · Gregorian and Persian calendars
 | Linux (Ubuntu / Debian) | [.deb](https://github.com/sarenkaido/drafter/releases/latest/download/Daftar-Linux-amd64.deb) | ~2 MB |
 
 All versions: [Releases page](https://github.com/sarenkaido/drafter/releases) · [Support the project](#support-daftar)
+
+## Latest release and release notes
+
+<kbd>v1.4.4</kbd> is the latest published release. It improves check and installment management, adds contact and account details to debts, makes financial amount fields easier to read, and hardens Linux AppImage packaging with incremental-update metadata.
+
+- [View and download the latest release](https://github.com/sarenkaido/drafter/releases/latest)
+- [Full changelog from 1.0.0 to 1.4.4](CHANGELOG.md)
+- [Browse all releases and their assets](https://github.com/sarenkaido/drafter/releases)
 
 ## Use it in 4 steps
 
