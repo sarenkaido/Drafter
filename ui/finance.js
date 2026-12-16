@@ -49,7 +49,8 @@
     }
     if(field==='status'){
       const opts=key==='checks'?[['in_progress','در جریان'],['received','وصول شده'],['deposited','خوابیده در بانک'],['bounced','برگشت خورده'],['returned','مسترد شده']]:[['open','باز'],['settled','تسویه‌شده']];
-      return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+((old?.[field]||'open')===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';
+      const selected=key==='checks'?(old?.[field]==='paid'?'received':old?.[field]==='open'?'in_progress':old?.[field]||'in_progress'):old?.[field]||'open';
+      return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+(selected===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';
     }
     const numeric=numericFields.includes(field),date=['due','startDate'].includes(field),value=old?.[field]??'';
     const optional=['phone','accountInfo','startDate','interestRate'];
@@ -60,7 +61,7 @@
     const inputs=fields[key].map(([f,l])=>inputFor(key,f,l,old)).join('');
     modal.innerHTML='<div class="modal small-modal finance-editor"><div class="modal-head"><div><span class="finance-eyebrow">DAFTAR FINANCE</span><h3>'+(old?'ویرایش':'افزودن')+' '+labels[key]+'</h3></div><button class="icon-btn" data-x>×</button></div><form id="financeEditor"><div class="finance-form-grid">'+inputs+'</div><div class="modal-foot"><button type="button" class="btn soft" data-x>انصراف</button><button class="btn primary" type="submit">ذخیره تغییرات</button></div></form></div>';
     document.body.appendChild(modal);const close=()=>modal.remove();modal.querySelectorAll('[data-x]').forEach(b=>b.onclick=close);modal.addEventListener('mousedown',e=>{if(e.target===modal)close();});
-    modal.querySelectorAll('[data-number]').forEach(el=>{el.addEventListener('focus',()=>{el.value=el.value.replace(/,/g,'');});el.addEventListener('blur',()=>{const n=Number(el.value.replace(/,/g,''));if(el.value.trim()!==''&&Number.isFinite(n))el.value=new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(n);});});
+    modal.querySelectorAll('[data-number]').forEach(el=>{const format=()=>{const n=Number(el.value.replace(/,/g,''));if(el.value.trim()!==''&&Number.isFinite(n))el.value=new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(n);};format();el.addEventListener('focus',()=>{el.value=el.value.replace(/,/g,'');});el.addEventListener('blur',format);});
     modal.querySelector('form').onsubmit=e=>{
       e.preventDefault();const vals={};for(const [f] of fields[key]){const el=modal.querySelector('[name="'+f+'"]');const raw=el.value.trim().replace(/,/g,'');vals[f]=numericFields.includes(f)?(raw===''?0:Number(raw)):raw;}
       if(Object.entries(vals).some(([k,v])=>numericFields.includes(k)&&(!Number.isFinite(v)||v<0))){alert('مقادیر عددی باید معتبر و غیرمنفی باشند.');return;}
@@ -100,13 +101,13 @@
   }
   function reminders(){
     const today=new Date();today.setHours(0,0,0,0);
-    const all=[...arr('installments').map(x=>({...x,kindLabel:'قسط'})),...arr('checks').filter(x=>!['received','returned'].includes(x.status)).map(x=>({...x,kindLabel:'چک'})),...arr('debts').filter(x=>x.status!=='settled').map(x=>({...x,kindLabel:'طلب/بدهی'}))];
+    const all=[...arr('installments').map(x=>({...x,kindLabel:'قسط'})),...arr('checks').filter(x=>!['received','returned','paid'].includes(x.status)).map(x=>({...x,kindLabel:'چک'})),...arr('debts').filter(x=>x.status!=='settled').map(x=>({...x,kindLabel:'طلب/بدهی'}))];
     return all.filter(x=>x.due).map(x=>{const d=new Date(x.due+'T00:00:00'),days=Math.ceil((d-today)/86400000);return {...x,days};}).filter(x=>x.days>=0&&x.days<=30).sort((a,b)=>a.days-b.days);
   }
   function renderOverview(){
     const el=$('#financeOverview');if(!el)return;
     const assets=arr('assets').reduce((s,x)=>s+Number(x.quantity||0)*Number(x.price||0),0);
-    const open=arr('checks').filter(x=>!['received','returned'].includes(x.status)).length+arr('debts').filter(x=>x.status!=='settled').length;
+    const open=arr('checks').filter(x=>!['received','returned','paid'].includes(x.status)).length+arr('debts').filter(x=>x.status!=='settled').length;
     el.innerHTML=[['اقساط فعال',arr('installments').length],['بودجه‌ها',arr('budgets').length],['چک و حساب باز',open],['ارزش دارایی‌ها',fa(assets)]].map(([a,b])=>'<div class="finance-stat"><span>'+a+'</span><strong>'+b+'</strong></div>').join('');
   }
   function show(key){
