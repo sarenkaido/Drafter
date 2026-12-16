@@ -3,12 +3,12 @@
   const $ = s => document.querySelector(s);
   let ctx, active = 'installments', reminderTimer = null;
   const labels = { installments:'اقساط', budgets:'بودجه‌بندی', checks:'چک‌ها', debts:'طلب و بدهی', assets:'دارایی‌ها' };
-  const numericFields = ['total','count','paid','limit','amount','quantity','price','initialPrice'];
+  const numericFields = ['total','count','paid','limit','amount','quantity','price','initialPrice','interestRate'];
   const fields = {
-    installments:[['title','عنوان قسط'],['total','مبلغ کل'],['count','تعداد اقساط'],['paid','تعداد پرداخت‌شده'],['due','سررسید بعدی']],
+    installments:[['title','عنوان / بابت قسط'],['total','مبلغ اصل بدهی'],['interestMode','نوع محاسبه'],['interestRate','درصد سود کل'],['count','تعداد اقساط'],['paid','تعداد پرداخت‌شده'],['startDate','تاریخ شروع'],['interval','دوره پرداخت'],['due','سررسید بعدی']],
     budgets:[['categoryId','دسته‌بندی هزینه'],['limit','سقف بودجه ماهانه']],
     checks:[['title','شرح چک'],['amount','مبلغ'],['due','سررسید'],['kind','نوع چک'],['status','وضعیت']],
-    debts:[['title','نام شخص / شرح'],['amount','مبلغ'],['due','سررسید'],['kind','نوع حساب'],['status','وضعیت']],
+    debts:[['title','نام شخص / شرح'],['phone','شماره تماس'],['accountInfo','اطلاعات حساب / شبا'],['amount','مبلغ'],['due','سررسید'],['kind','نوع حساب'],['status','وضعیت']],
     assets:[['title','نام دارایی'],['quantity','مقدار'],['unit','واحد'],['initialPrice','قیمت خرید هر واحد'],['price','قیمت فعلی هر واحد']]
   };
   const arr = key => ctx.data[key] || (ctx.data[key] = []);
@@ -39,23 +39,35 @@
       const opts=key==='checks'?[['in','دریافتی'],['out','پرداختی']]:[['receivable','طلب'],['payable','بدهی']];
       return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+((old?.[field]||opts[0][0])===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';
     }
+    if(field==='interestMode'){
+      const opts=[['none','بدون سود'],['flat','با سود ثابت']];
+      return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+((old?.[field]||'none')===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';
+    }
+    if(field==='interval'){
+      const opts=[['monthly','ماهانه'],['weekly','هفتگی'],['quarterly','سه‌ماهه']];
+      return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+((old?.[field]||'monthly')===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';
+    }
     if(field==='status'){
-      const opts=key==='checks'?[['open','باز'],['paid','پرداخت‌شده']]:[['open','باز'],['settled','تسویه‌شده']];
+      const opts=key==='checks'?[['in_progress','در جریان'],['received','وصول شده'],['deposited','خوابیده در بانک'],['bounced','برگشت خورده'],['returned','مسترد شده']]:[['open','باز'],['settled','تسویه‌شده']];
       return '<div class="field"><label>'+esc(label)+'</label><select name="'+field+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+((old?.[field]||'open')===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';
     }
-    const numeric=numericFields.includes(field),integer=['count','paid'].includes(field),date=field==='due',value=old?.[field]??'';
-    return '<div class="field"><label>'+esc(label)+'</label><input name="'+field+'" '+(numeric?'type="number" inputmode="decimal" min="0" step="'+(integer?'1':'any')+'"':date?'type="date"':'type="text"')+' value="'+esc(value)+'" required /></div>';
+    const numeric=numericFields.includes(field),date=['due','startDate'].includes(field),value=old?.[field]??'';
+    const optional=['phone','accountInfo','startDate','interestRate'];
+    return '<div class="field"><label>'+esc(label)+'</label><input name="'+field+'" '+(numeric?'type="text" inputmode="decimal" data-number="1"':date?'type="date"':'type="text"')+' value="'+esc(value)+'" '+(optional.includes(field)?'':'required')+' /></div>';
   }
   function edit(key,id=null){
     const old=id?arr(key).find(x=>x.id===id):null,modal=document.createElement('div');modal.className='overlay open';modal.style.zIndex='1000';
     const inputs=fields[key].map(([f,l])=>inputFor(key,f,l,old)).join('');
     modal.innerHTML='<div class="modal small-modal finance-editor"><div class="modal-head"><div><span class="finance-eyebrow">DAFTAR FINANCE</span><h3>'+(old?'ویرایش':'افزودن')+' '+labels[key]+'</h3></div><button class="icon-btn" data-x>×</button></div><form id="financeEditor"><div class="finance-form-grid">'+inputs+'</div><div class="modal-foot"><button type="button" class="btn soft" data-x>انصراف</button><button class="btn primary" type="submit">ذخیره تغییرات</button></div></form></div>';
     document.body.appendChild(modal);const close=()=>modal.remove();modal.querySelectorAll('[data-x]').forEach(b=>b.onclick=close);modal.addEventListener('mousedown',e=>{if(e.target===modal)close();});
+    modal.querySelectorAll('[data-number]').forEach(el=>{el.addEventListener('focus',()=>{el.value=el.value.replace(/,/g,'');});el.addEventListener('blur',()=>{const n=Number(el.value.replace(/,/g,''));if(el.value.trim()!==''&&Number.isFinite(n))el.value=new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(n);});});
     modal.querySelector('form').onsubmit=e=>{
-      e.preventDefault();const vals={};for(const [f] of fields[key]){const el=modal.querySelector('[name="'+f+'"]');vals[f]=numericFields.includes(f)?Number(el.value):el.value.trim();}
+      e.preventDefault();const vals={};for(const [f] of fields[key]){const el=modal.querySelector('[name="'+f+'"]');const raw=el.value.trim().replace(/,/g,'');vals[f]=numericFields.includes(f)?(raw===''?0:Number(raw)):raw;}
       if(Object.entries(vals).some(([k,v])=>numericFields.includes(k)&&(!Number.isFinite(v)||v<0))){alert('مقادیر عددی باید معتبر و غیرمنفی باشند.');return;}
       if(key==='budgets'&&!vals.categoryId){alert('برای بودجه حتماً یک دسته‌بندی انتخاب کنید.');return;}
       if(key==='installments'&&(vals.paid>vals.count)){alert('تعداد اقساط پرداخت‌شده نمی‌تواند بیشتر از کل اقساط باشد.');return;}
+      if(key==='installments'&&vals.interestMode==='none')vals.interestRate=0;
+      if(key==='installments'&&vals.interestMode==='flat'&&vals.interestRate<=0){alert('برای اقساط سوددار، درصد سود را وارد کنید.');return;}
       if(old)Object.assign(old,vals);else arr(key).push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),...vals});
       save();close();show(key);
     };
@@ -71,7 +83,12 @@
     const rows=arr(key);if(!rows.length)return '<div class="finance-empty"><span>◇</span><b>هنوز موردی ثبت نشده است</b><p>برای شروع، اولین مورد را اضافه کنید.</p></div>';
     return '<div class="finance-record-grid">'+rows.map(x=>{
       const title=key==='budgets'?(ctx.data.categories.find(c=>c.id===x.categoryId)?.name||'دسته حذف‌شده'):x.title;
-      const details=fields[key].filter(([f])=>!['title','categoryId'].includes(f)).map(([f,l])=>'<div><span>'+esc(l)+'</span><b>'+esc(f==='due'?x[f]||'—':f==='kind'?(x[f]==='in'?'دریافتی':x[f]==='out'?'پرداختی':x[f]==='receivable'?'طلب':'بدهی'):f==='status'?(x[f]==='open'?'باز':x[f]==='paid'?'پرداخت‌شده':'تسویه‌شده'):x[f]??'—')+'</b></div>').join('');
+      const statusLabels={open:'باز',paid:'پرداخت‌شده',settled:'تسویه‌شده',in_progress:'در جریان',received:'وصول شده',deposited:'خوابیده در بانک',bounced:'برگشت خورده',returned:'مسترد شده'};
+      let details=fields[key].filter(([f])=>!['title','categoryId'].includes(f)).map(([f,l])=>'<div><span>'+esc(l)+'</span><b>'+esc(f==='due'||f==='startDate'?x[f]||'—':f==='kind'?(x[f]==='in'?'دریافتی':x[f]==='out'?'پرداختی':x[f]==='receivable'?'طلب':'بدهی'):f==='status'?(statusLabels[x[f]]||x[f]||'—'):f==='interestMode'?(x[f]==='flat'?'با سود ثابت':'بدون سود'):f==='interval'?({monthly:'ماهانه',weekly:'هفتگی',quarterly:'سه‌ماهه'}[x[f]]||'ماهانه'):f==='phone'||f==='accountInfo'?x[f]||'—':x[f]??'—')+'</b></div>').join('');
+      if(key==='installments'){
+        const principal=Number(x.total)||0,rate=x.interestMode==='flat'?(Number(x.interestRate)||0):0,interest=principal*rate/100,payable=principal+interest,per=Number(x.count)>0?payable/Number(x.count):0;
+        details+='<div><span>مبلغ کل با سود</span><b>'+fa(payable)+'</b></div><div><span>مبلغ هر قسط</span><b>'+fa(per)+'</b></div><div><span>سود کل</span><b>'+fa(interest)+'</b></div>';
+      }
       let extra='';
       if(key==='assets')extra=assetResult(x);
       if(key==='budgets'){
@@ -83,13 +100,13 @@
   }
   function reminders(){
     const today=new Date();today.setHours(0,0,0,0);
-    const all=[...arr('installments').map(x=>({...x,kindLabel:'قسط'})),...arr('checks').filter(x=>x.status!=='paid').map(x=>({...x,kindLabel:'چک'})),...arr('debts').filter(x=>x.status!=='settled').map(x=>({...x,kindLabel:'طلب/بدهی'}))];
+    const all=[...arr('installments').map(x=>({...x,kindLabel:'قسط'})),...arr('checks').filter(x=>!['received','returned'].includes(x.status)).map(x=>({...x,kindLabel:'چک'})),...arr('debts').filter(x=>x.status!=='settled').map(x=>({...x,kindLabel:'طلب/بدهی'}))];
     return all.filter(x=>x.due).map(x=>{const d=new Date(x.due+'T00:00:00'),days=Math.ceil((d-today)/86400000);return {...x,days};}).filter(x=>x.days>=0&&x.days<=30).sort((a,b)=>a.days-b.days);
   }
   function renderOverview(){
     const el=$('#financeOverview');if(!el)return;
     const assets=arr('assets').reduce((s,x)=>s+Number(x.quantity||0)*Number(x.price||0),0);
-    const open=arr('checks').filter(x=>x.status!=='paid').length+arr('debts').filter(x=>x.status!=='settled').length;
+    const open=arr('checks').filter(x=>!['received','returned'].includes(x.status)).length+arr('debts').filter(x=>x.status!=='settled').length;
     el.innerHTML=[['اقساط فعال',arr('installments').length],['بودجه‌ها',arr('budgets').length],['چک و حساب باز',open],['ارزش دارایی‌ها',fa(assets)]].map(([a,b])=>'<div class="finance-stat"><span>'+a+'</span><strong>'+b+'</strong></div>').join('');
   }
   function show(key){
