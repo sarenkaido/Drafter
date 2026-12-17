@@ -425,7 +425,7 @@
     const today = TD();
     $('#monthLabel').textContent = monthYear(y, m);
     const all = state.data.transactions;
-    const bal = sum(all, 'income') - sum(all, 'expense');
+    const bal = (state.data.accounts||[]).reduce((n,x)=>n+(Number(x.openingBalance)||0),0) + sum(all, 'income') - sum(all, 'expense');
     $('#sideBalance').innerHTML = `<span class="${bal < 0 ? 'down' : ''}">${money(bal)}</span>`;
     const isCur = y === today.y && m === today.m;
     $('#pageSub').textContent = state.view === 'dashboard' || state.view === 'transactions'
