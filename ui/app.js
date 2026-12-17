@@ -209,7 +209,10 @@
     if (s.currency === 'ریال') s.currency = 'rial';
     if (!s.lang) s.lang = 'fa';
     if (!s.calendar) s.calendar = s.lang === 'en' ? 'gregorian' : 'jalali';
-    if (s.onboarded === undefined) s.onboarded = true;   // existing users skip the welcome screen
+    if (s.onboarded === undefined) s.onboarded = true;
+    if (!['dark','light','system'].includes(s.theme)) s.theme = 'dark';
+    if (!Array.isArray(d.accounts) || !d.accounts.length) d.accounts = [{id:'cash',name:'نقدی',bank:'',openingBalance:0}];
+    d.accounts = d.accounts.filter(x=>x&&typeof x==='object').map(x=>({id:SAFE_ID.test(String(x.id))?String(x.id):uid(),name:String(x.name||'حساب').slice(0,60),bank:String(x.bank||'').slice(0,60),openingBalance:Number.isFinite(Number(x.openingBalance))?Number(x.openingBalance):0}));
     d.categories.forEach(c => {
       if (c.key) return;
       const key = Object.keys(DEFAULT_CATS).find(k => DEFAULT_CATS[k].fa === c.name || DEFAULT_CATS[k].en === c.name);
@@ -231,7 +234,7 @@
     const settings = {
       currency: ['toman', 'rial', 'custom', ''].includes(cur) || isIso(cur) ? cur : cur === 'تومان' ? 'toman' : cur === 'ریال' ? 'rial' : 'toman',
       currencyLabel: cleanLabel(s.currencyLabel),
-      theme: s.theme === 'light' ? 'light' : 'dark',
+      theme: ['dark','light','system'].includes(s.theme) ? s.theme : 'dark',
       lang: s.lang === 'en' ? 'en' : s.lang === 'fa' ? 'fa' : undefined,
       calendar: s.calendar === 'gregorian' ? 'gregorian' : s.calendar === 'jalali' ? 'jalali' : undefined,
       onboarded: typeof s.onboarded === 'boolean' ? s.onboarded : undefined,
@@ -256,10 +259,10 @@
       if (typeof x.date !== 'string' || !ISO_DATE.test(x.date) || isNaN(Date.parse(x.date))) continue;
       txIds.add(String(x.id));
       transactions.push({
-        id: String(x.id), type: x.type === 'income' ? 'income' : 'expense', amount, date: x.date,
-        categoryId: SAFE_ID.test(String(x.categoryId)) ? String(x.categoryId) : '',
-        note: String(x.note ?? '').slice(0, 200),
-        createdAt: Number.isFinite(Number(x.createdAt)) ? Number(x.createdAt) : 0,
+        id: String(x.id), type: ['income','expense','transfer'].includes(x.type) ? x.type : 'expense', amount, date: x.date,
+        categoryId: SAFE_ID.test(String(x.categoryId)) ? String(x.categoryId) : '', accountId: SAFE_ID.test(String(x.accountId)) ? String(x.accountId) : 'cash',
+        fromAccountId: SAFE_ID.test(String(x.fromAccountId)) ? String(x.fromAccountId) : '', toAccountId: SAFE_ID.test(String(x.toAccountId)) ? String(x.toAccountId) : '',
+        note: String(x.note ?? '').slice(0, 200), createdAt: Number.isFinite(Number(x.createdAt)) ? Number(x.createdAt) : 0,
       });
     }
     const safeRows = key => Array.isArray(d[key]) ? d[key].filter(x => x && typeof x === 'object').slice(0, 5000).map(x => {
@@ -269,6 +272,7 @@
       return row;
     }) : [];
     return { version: 1, settings, categories, transactions,
+      accounts: (Array.isArray(d.accounts)?d.accounts:[]).filter(x=>x&&typeof x==='object').slice(0,500).map(x=>({id:SAFE_ID.test(String(x.id))?String(x.id):uid(),name:String(x.name||'حساب').slice(0,60),bank:String(x.bank||'').slice(0,60),openingBalance:Number.isFinite(Number(x.openingBalance))?Number(x.openingBalance):0})),
       installments: safeRows('installments'), budgets: safeRows('budgets'),
       checks: safeRows('checks'), debts: safeRows('debts'), assets: safeRows('assets') };
   }
@@ -409,11 +413,10 @@
   $('#nextYear').onclick = () => { state.year++; renderReports(); };
 
   // ---------- theme ----------
-  function applyTheme() { document.documentElement.dataset.theme = state.data.settings.theme; }
-  $('#themeToggle').onclick = () => {
-    state.data.settings.theme = state.data.settings.theme === 'dark' ? 'light' : 'dark';
-    applyTheme(); persist(); render();
-  };
+  const systemTheme = window.matchMedia?.('(prefers-color-scheme: light)');
+  function applyTheme() { const mode=state.data.settings.theme||'dark'; document.documentElement.dataset.theme=mode==='system'?(systemTheme?.matches?'light':'dark'):mode; }
+  systemTheme?.addEventListener?.('change',()=>{if(state.data?.settings?.theme==='system')applyTheme();});
+  $('#themeToggle').onclick = () => { const mode=state.data.settings.theme||'dark'; state.data.settings.theme=mode==='system'?'dark':mode==='dark'?'light':'system'; applyTheme(); persist(); render(); };
 
   // ---------- rendering ----------
   const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -658,6 +661,7 @@
 
   // ---------- transaction modal ----------
   const tm = { editing: null, type: 'expense', cat: null, date: Cal.todayISO(), dp: null };
+  function accountOptions(selected=''){return (state.data.accounts||[]).map(x=>`<option value="${esc(x.id)}" ${x.id===selected?'selected':''}>${esc(x.name)}${x.bank?' · '+esc(x.bank):''}</option>`).join('');}
   function updateNoteSuggestions() {
     const ranked = new Map();
     state.data.transactions.forEach(tx => {
@@ -765,6 +769,7 @@
     amountInput.inputMode = decs() ? 'decimal' : 'numeric';
     tm.cat = tx ? tx.categoryId : null;
     setTxType(tx ? tx.type : (tm.lastType || 'expense'));
+    $('#txAccount').innerHTML=accountOptions(tx?.accountId||state.data.accounts[0]?.id||'cash');
     updateNoteSuggestions();
     // default date: today, or the 1st of the viewed month if viewing another month
     const today = TD();
@@ -781,7 +786,7 @@
     const amount = parseAmount();
     if (!amount) { amountInput.focus(); return toast(t('enterAmount'), { error: true }); }
     if (!tm.cat) return toast(t('pickCat'), { error: true });
-    const rec = { type: tm.type, amount, categoryId: tm.cat, date: tm.date, note: $('#txNote').value.trim() };
+    const rec = { type: tm.type, amount, categoryId: tm.cat, accountId: $('#txAccount').value || state.data.accounts[0]?.id || 'cash', date: tm.date, note: $('#txNote').value.trim() };
     if (tm.editing) Object.assign(tm.editing, rec);
     else state.data.transactions.push({ id: uid(), createdAt: Date.now(), ...rec });
     tm.lastType = tm.type;
