@@ -2,7 +2,7 @@
 (() => {
   const $ = s => document.querySelector(s);
   let ctx, active = 'installments', reminderTimer = null;
-  const labels = { installments:'اقساط', budgets:'بودجه‌بندی', checks:'چک‌ها', debts:'طلب و بدهی', assets:'دارایی‌ها' };
+  const labels = { accounts:'حساب‌ها', installments:'اقساط', budgets:'بودجه‌بندی', checks:'چک‌ها', debts:'طلب و بدهی', assets:'دارایی‌ها' };
   const numericFields = ['total','count','paid','limit','amount','quantity','price','initialPrice','interestRate'];
   const fields = {
     installments:[['title','عنوان / بابت قسط'],['total','مبلغ اصل بدهی'],['interestMode','نوع محاسبه'],['interestRate','درصد سود کل'],['count','تعداد اقساط'],['paid','تعداد پرداخت‌شده'],['startDate','تاریخ شروع'],['interval','دوره پرداخت'],['due','سررسید بعدی']],
@@ -17,6 +17,8 @@
   const tauri = () => window.__TAURI__;
   async function invoke(command){const fn=tauri()?.core?.invoke;if(!fn)throw new Error('رابط بومی برنامه در دسترس نیست.');return fn(command);}
   function save(){ctx.persist();ctx.render();}
+  function accounts(){return ctx.data.accounts||(ctx.data.accounts=[{id:'cash',name:'نقدی',bank:'',openingBalance:0}]);}
+  function accountBalance(id){return Number(accounts().find(a=>a.id===id)?.openingBalance||0)+(ctx.data.transactions||[]).reduce((s,x)=>s+(x.type==='income'&&x.accountId===id?Number(x.amount):x.type==='expense'&&x.accountId===id?-Number(x.amount):x.type==='transfer'&&x.toAccountId===id?Number(x.amount):x.type==='transfer'&&x.fromAccountId===id?-Number(x.amount):0),0);}
   function mount(){
     const nav=$('.nav'); if(!nav || $('#view-finance')) return;
     const b=document.createElement('button');b.className='nav-item';b.dataset.view='finance';b.innerHTML='<span>▦</span><span>امور مالی</span>';nav.insertBefore(b,nav.querySelector('[data-view="settings"]'));
@@ -57,30 +59,33 @@
     return '<div class="field"><label>'+esc(label)+'</label><input name="'+field+'" '+(numeric?'type="text" inputmode="decimal" data-number="1"':date?'type="date"':'type="text"')+' value="'+esc(value)+'" '+(optional.includes(field)?'':'required')+' /></div>';
   }
   function edit(key,id=null){
-    const old=id?arr(key).find(x=>x.id===id):null,modal=document.createElement('div');modal.className='overlay open';modal.style.zIndex='1000';
-    const inputs=fields[key].map(([f,l])=>inputFor(key,f,l,old)).join('');
+    const old=id?(key==='accounts'?accounts():arr(key)).find(x=>x.id===id):null,modal=document.createElement('div');modal.className='overlay open';modal.style.zIndex='1000';
+    const inputs=key==='accounts'?'<div class="field"><label>نام حساب</label><input name="name" required maxlength="60" value="'+esc(old?.name||'')+'"></div><div class="field"><label>بانک / مؤسسه</label><input name="bank" maxlength="60" value="'+esc(old?.bank||'')+'"></div><div class="field"><label>موجودی اولیه</label><input name="openingBalance" type="number" step="any" value="'+esc(old?.openingBalance??0)+'"></div>':fields[key].map(([f,l])=>inputFor(key,f,l,old)).join('');
     modal.innerHTML='<div class="modal small-modal finance-editor"><div class="modal-head"><div><span class="finance-eyebrow">DAFTAR FINANCE</span><h3>'+(old?'ویرایش':'افزودن')+' '+labels[key]+'</h3></div><button class="icon-btn" data-x>×</button></div><form id="financeEditor"><div class="finance-form-grid">'+inputs+'</div><div class="modal-foot"><button type="button" class="btn soft" data-x>انصراف</button><button class="btn primary" type="submit">ذخیره تغییرات</button></div></form></div>';
     document.body.appendChild(modal);const close=()=>modal.remove();modal.querySelectorAll('[data-x]').forEach(b=>b.onclick=close);modal.addEventListener('mousedown',e=>{if(e.target===modal)close();});
     modal.querySelectorAll('[data-number]').forEach(el=>{const format=()=>{const n=Number(el.value.replace(/,/g,''));if(el.value.trim()!==''&&Number.isFinite(n))el.value=new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(n);};format();el.addEventListener('focus',()=>{el.value=el.value.replace(/,/g,'');});el.addEventListener('blur',format);});
     modal.querySelector('form').onsubmit=e=>{
-      e.preventDefault();const vals={};for(const [f] of fields[key]){const el=modal.querySelector('[name="'+f+'"]');const raw=el.value.trim().replace(/,/g,'');vals[f]=numericFields.includes(f)?(raw===''?0:Number(raw)):raw;}
+      e.preventDefault();const vals={};const keys=key==='accounts'?['name','bank','openingBalance']:fields[key].map(([f])=>f);for(const f of keys){const el=modal.querySelector('[name="'+f+'"]');const raw=el.value.trim().replace(/,/g,'');vals[f]=f==='openingBalance'||numericFields.includes(f)?(raw===''?0:Number(raw)):raw;}
       if(Object.entries(vals).some(([k,v])=>numericFields.includes(k)&&(!Number.isFinite(v)||v<0))){alert('مقادیر عددی باید معتبر و غیرمنفی باشند.');return;}
+      if(key==='accounts'&&(!vals.name.trim()||!Number.isFinite(vals.openingBalance)||Math.abs(vals.openingBalance)>1e15)){alert('اطلاعات حساب معتبر نیست.');return;}
       if(key==='budgets'&&!vals.categoryId){alert('برای بودجه حتماً یک دسته‌بندی انتخاب کنید.');return;}
       if(key==='installments'&&(vals.paid>vals.count)){alert('تعداد اقساط پرداخت‌شده نمی‌تواند بیشتر از کل اقساط باشد.');return;}
       if(key==='installments'&&vals.interestMode==='none')vals.interestRate=0;
       if(key==='installments'&&vals.interestMode==='flat'&&vals.interestRate<=0){alert('برای اقساط سوددار، درصد سود را وارد کنید.');return;}
-      if(old)Object.assign(old,vals);else arr(key).push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),...vals});
+      if(old)Object.assign(old,vals);else (key==='accounts'?accounts():arr(key)).push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),...vals});
       save();close();show(key);
     };
     modal.querySelector('input,select')?.focus();
   }
   function add(key){edit(key);}
+  function transferEditor(){const rows=accounts();if(rows.length<2)return;const m=document.createElement('div');m.className='overlay open';m.style.zIndex='1000';m.innerHTML='<div class="modal small-modal"><div class="modal-head"><h3>انتقال وجه</h3><button class="icon-btn" data-x>×</button></div><form><div class="field"><label>از حساب</label><select name="from">'+rows.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select></div><div class="field"><label>به حساب</label><select name="to">'+rows.map((x,i)=>'<option value="'+esc(x.id)+'" '+(i===1?'selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></div><div class="field"><label>مبلغ</label><input name="amount" type="number" min="0.01" step="any" required></div><div class="field"><label>تاریخ</label><input name="date" type="date" value="'+new Date().toISOString().slice(0,10)+'" required></div><div class="field"><label>توضیح</label><input name="note" maxlength="200"></div><div class="modal-foot"><button type="button" class="btn soft" data-x>انصراف</button><button class="btn primary">ثبت انتقال</button></div></form></div>';document.body.appendChild(m);const close=()=>m.remove();m.querySelectorAll('[data-x]').forEach(b=>b.onclick=close);m.querySelector('form').onsubmit=e=>{e.preventDefault();const fd=new FormData(e.target),from=fd.get('from'),to=fd.get('to'),amount=Number(fd.get('amount'));if(from===to||!Number.isFinite(amount)||amount<=0){alert('حساب مبدأ و مقصد باید متفاوت و مبلغ معتبر باشد.');return;}ctx.data.transactions.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),type:'transfer',amount,categoryId:'',accountId:'',fromAccountId:from,toAccountId:to,date:String(fd.get('date')),note:String(fd.get('note')||''),createdAt:Date.now()});save();close();show('accounts');};}
   function remove(key,id){if(!confirm('این مورد حذف شود؟'))return;ctx.data[key]=arr(key).filter(x=>x.id!==id);save();show(key);}
   function assetResult(x){
     const qty=Number(x.quantity)||0,now=Number(x.price)||0,buy=Number(x.initialPrice)||0,value=qty*now,gain=buy>0?(now-buy)*qty:null,pct=buy>0?(now/buy-1)*100:null;
     return '<div class="asset-result"><div><span>ارزش فعلی</span><strong>'+fa(value)+'</strong></div><div><span>سود / زیان</span><strong class="'+(gain===null?'':gain>=0?'positive':'negative')+'">'+(gain===null?'قیمت خرید ثبت نشده':(gain>=0?'+':'')+fa(gain))+'</strong></div><div><span>بازده</span><strong class="'+(pct===null?'':pct>=0?'positive':'negative')+'">'+(pct===null?'—':(pct>=0?'+':'')+fa(pct)+'٪')+'</strong></div></div>';
   }
   function recordsView(key){
+    if(key==='accounts'){const rows=accounts();return '<div class="finance-record-grid">'+rows.map(x=>'<article class="finance-record"><div class="finance-record-head"><div><h4>'+esc(x.name)+'</h4><small>'+esc(x.bank||'حساب شخصی')+'</small></div><span class="finance-record-icon">🏦</span></div><div class="finance-record-details"><div><span>موجودی اولیه</span><b>'+fa(x.openingBalance)+'</b></div><div><span>موجودی فعلی</span><b>'+fa(accountBalance(x.id))+'</b></div></div><div class="finance-record-actions"><button class="btn soft" data-edit="'+esc(x.id)+'">ویرایش</button><button class="btn danger" data-del="'+esc(x.id)+'" '+(rows.length===1?'disabled':'')+'>حذف</button></div></article>').join('')+'</div><div class="finance-panel-head" style="margin-top:18px"><div><h3>انتقال وجه بین حساب‌ها</h3><p class="muted">انتقال‌ها درآمد یا هزینه محسوب نمی‌شوند.</p></div><button class="btn primary" id="newTransfer" '+(rows.length<2?'disabled':'')+'>＋ انتقال وجه</button></div><div id="transferHistory">'+(ctx.data.transactions||[]).filter(x=>x.type==='transfer').sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).map(x=>'<div class="reminder-row"><div><b>'+esc(rows.find(a=>a.id===x.fromAccountId)?.name||'حساب حذف‌شده')+' ← '+esc(rows.find(a=>a.id===x.toAccountId)?.name||'حساب حذف‌شده')+'</b><small>'+esc(x.date)+' · '+esc(x.note||'انتقال وجه')+'</small></div><strong>'+fa(x.amount)+'</strong><button class="btn danger" data-transfer-del="'+esc(x.id)+'">حذف</button></div>').join('')+'</div>';}
     const rows=arr(key);if(!rows.length)return '<div class="finance-empty"><span>◇</span><b>هنوز موردی ثبت نشده است</b><p>برای شروع، اولین مورد را اضافه کنید.</p></div>';
     return '<div class="finance-record-grid">'+rows.map(x=>{
       const title=key==='budgets'?(ctx.data.categories.find(c=>c.id===x.categoryId)?.name||'دسته حذف‌شده'):x.title;
@@ -108,14 +113,17 @@
     const el=$('#financeOverview');if(!el)return;
     const assets=arr('assets').reduce((s,x)=>s+Number(x.quantity||0)*Number(x.price||0),0);
     const open=arr('checks').filter(x=>!['received','returned','paid'].includes(x.status)).length+arr('debts').filter(x=>x.status!=='settled').length;
-    el.innerHTML=[['اقساط فعال',arr('installments').length],['بودجه‌ها',arr('budgets').length],['چک و حساب باز',open],['ارزش دارایی‌ها',fa(assets)]].map(([a,b])=>'<div class="finance-stat"><span>'+a+'</span><strong>'+b+'</strong></div>').join('');
+    const total=accounts().reduce((s,a)=>s+accountBalance(a.id),0);
+    el.innerHTML=[['موجودی حساب‌ها',fa(total)],['حساب‌ها',accounts().length],['اقساط فعال',arr('installments').length],['چک و حساب باز',open]].map(([a,b])=>'<div class="finance-stat"><span>'+a+'</span><strong>'+b+'</strong></div>').join('');
   }
   function show(key){
     active=key;$('#financeTabs').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.tab===key));
     const panel=$('#financePanel');panel.innerHTML='<div class="finance-panel-head"><div><h3>'+labels[key]+'</h3><p class="muted">'+(key==='assets'?'قیمت خرید و قیمت روز را ثبت کنید تا سود و زیان محاسبه شود.':key==='budgets'?'هر بودجه به یک دسته هزینه متصل است.':'اطلاعات را ثبت کنید و هر زمان خواستید ویرایش کنید.')+'</p></div><button class="btn primary" id="financeAdd">＋ افزودن</button></div>'+recordsView(key);
     $('#financeAdd').onclick=()=>add(key);
+    $('#newTransfer')?.addEventListener('click',transferEditor);
+    panel.querySelectorAll('[data-transfer-del]').forEach(b=>b.onclick=()=>{if(confirm('این انتقال حذف شود؟')){ctx.data.transactions=ctx.data.transactions.filter(x=>x.id!==b.dataset.transferDel);save();show('accounts');}});
     panel.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(key,b.dataset.edit));
-    panel.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>remove(key,b.dataset.del));
+    panel.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(key==='accounts'){if(accounts().length<=1)return;if((ctx.data.transactions||[]).some(x=>x.accountId===b.dataset.del||x.fromAccountId===b.dataset.del||x.toAccountId===b.dataset.del)){alert('این حساب تراکنش دارد؛ ابتدا تراکنش‌های مرتبط را منتقل یا حذف کنید.');return;}if(confirm('این حساب حذف شود؟')){ctx.data.accounts=accounts().filter(x=>x.id!==b.dataset.del);save();show('accounts');}}else remove(key,b.dataset.del);});
     renderOverview();
   }
   const isWindows=/Windows/i.test(navigator.userAgent);
@@ -204,7 +212,7 @@
     show(active);notifyDueItems();
   }
   function init(context){
-    ctx=context;mount();mountSettingsTools();renderOverview();notifyDueItems();
+    ctx=context;accounts();mount();mountSettingsTools();renderOverview();notifyDueItems();
     if(!reminderTimer)reminderTimer=setInterval(notifyDueItems,30*60*1000);
   }
   window.DaftarFinance={init,render};
