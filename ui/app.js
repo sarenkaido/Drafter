@@ -198,13 +198,13 @@
   const systemLang = () => ((navigator.languages || [navigator.language || '']).some(l => /^fa\b|^fa-/i.test(l)) ? 'fa' : 'en');
   const defaultData = () => ({
     version: 1,
-    settings: (() => { const l = systemLang(); return { currency: l === 'fa' ? 'toman' : 'USD', currencyLabel: '', theme: 'dark', lang: l, calendar: l === 'fa' ? 'jalali' : 'gregorian', onboarded: false }; })(),
+    settings: (() => { const l = systemLang(); return { currency: l === 'fa' ? 'toman' : 'USD', currencyLabel: '', theme: 'system', lang: l, calendar: l === 'fa' ? 'jalali' : 'gregorian', onboarded: false }; })(),
     categories: DEFAULTS.map(([key, type, icon, color]) => ({ id: uid(), key, name: DEFAULT_CATS[key].fa, type, icon, color })),
     transactions: [],
   });
   // older data: Persian currency labels, default categories without a key
   function migrate(d) {
-    const s = d.settings = { currency: 'toman', theme: 'dark', ...(d.settings || {}) };
+    const s = d.settings = { currency: 'toman', theme: 'system', ...(d.settings || {}) };
     if (s.currency === 'تومان') s.currency = 'toman';
     if (s.currency === 'ریال') s.currency = 'rial';
     if (!s.lang) s.lang = 'fa';
@@ -234,7 +234,7 @@
     const settings = {
       currency: ['toman', 'rial', 'custom', ''].includes(cur) || isIso(cur) ? cur : cur === 'تومان' ? 'toman' : cur === 'ریال' ? 'rial' : 'toman',
       currencyLabel: cleanLabel(s.currencyLabel),
-      theme: ['dark','light','system'].includes(s.theme) ? s.theme : 'dark',
+      theme: ['dark','light','system'].includes(s.theme) ? s.theme : 'system',
       lang: s.lang === 'en' ? 'en' : s.lang === 'fa' ? 'fa' : undefined,
       calendar: s.calendar === 'gregorian' ? 'gregorian' : s.calendar === 'jalali' ? 'jalali' : undefined,
       onboarded: typeof s.onboarded === 'boolean' ? s.onboarded : undefined,
@@ -445,7 +445,7 @@
       <div class="tx-ic" style="background:${tx.type==='transfer'?'var(--accent-soft)':c.color+'22'}">${tx.type==='transfer'?'⇄':c.icon}</div>
       <div class="tx-main">
         <div class="tx-cat">${tx.type==='transfer'?'انتقال بین حساب‌ها':esc(catName(c))}</div>
-        <div class="tx-note">${tx.type==='transfer'?esc((state.data.accounts.find(x=>x.id===tx.fromAccountId)?.name||'حساب')+' ← '+(state.data.accounts.find(x=>x.id===tx.toAccountId)?.name||'حساب'))+' · ':''}${esc(tx.note) || `<span style="opacity:.5">${t('noNote')}</span>`}</div>
+        <div class="tx-note">${tx.type==='transfer'?esc((state.data.accounts.find(x=>x.id===tx.fromAccountId)?.name||'حساب')+' ← '+(state.data.accounts.find(x=>x.id===tx.toAccountId)?.name||'حساب'))+' · ':esc(state.data.accounts.find(x=>x.id===tx.accountId)?.name||'نقدی')+' · '}${esc(tx.note) || `<span style="opacity:.5">${t('noNote')}</span>`}</div>
       </div>
       ${showDate ? `<div class="tx-date">${shortDate(tx.date)}</div>` : ''}
       <div class="tx-amt ${tx.type==='transfer'?'income':tx.type}">${tx.type === 'income' ? '+' : tx.type==='transfer'?'⇄':'−'}${num(tx.amount)}</div>
