@@ -442,13 +442,13 @@
   function txRow(tx, showDate = true) {
     const c = catById(tx.categoryId);
     return `<div class="tx" data-id="${tx.id}">
-      <div class="tx-ic" style="background:${c.color}22">${c.icon}</div>
+      <div class="tx-ic" style="background:${tx.type==='transfer'?'var(--accent-soft)':c.color+'22'}">${tx.type==='transfer'?'⇄':c.icon}</div>
       <div class="tx-main">
-        <div class="tx-cat">${esc(catName(c))}</div>
-        <div class="tx-note">${esc(tx.note) || `<span style="opacity:.5">${t('noNote')}</span>`}</div>
+        <div class="tx-cat">${tx.type==='transfer'?'انتقال بین حساب‌ها':esc(catName(c))}</div>
+        <div class="tx-note">${tx.type==='transfer'?esc((state.data.accounts.find(x=>x.id===tx.fromAccountId)?.name||'حساب')+' ← '+(state.data.accounts.find(x=>x.id===tx.toAccountId)?.name||'حساب'))+' · ':''}${esc(tx.note) || `<span style="opacity:.5">${t('noNote')}</span>`}</div>
       </div>
       ${showDate ? `<div class="tx-date">${shortDate(tx.date)}</div>` : ''}
-      <div class="tx-amt ${tx.type}">${tx.type === 'income' ? '+' : '−'}${num(tx.amount)}</div>
+      <div class="tx-amt ${tx.type==='transfer'?'income':tx.type}">${tx.type === 'income' ? '+' : tx.type==='transfer'?'⇄':'−'}${num(tx.amount)}</div>
       <div class="tx-actions">
         <button class="icon-btn" data-act="dup" title="${esc(t('dup'))}"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button>
         <button class="icon-btn del" data-act="del" title="${esc(t('delete'))}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
@@ -462,6 +462,7 @@
         const act = e.target.closest('[data-act]')?.dataset.act;
         const tx = state.data.transactions.find(x => x.id === id);
         if (act === 'del') return deleteTx(id);
+        if (tx.type === 'transfer') return toast('برای مدیریت انتقال، به بخش امور مالی ← حساب‌ها بروید.');
         if (act === 'dup') {
           state.data.transactions.push({ ...tx, id: uid(), date: Cal.todayISO(), createdAt: Date.now() });
           persist(); render(); return toast(t('dupDone'));
