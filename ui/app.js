@@ -657,7 +657,7 @@
     const ok = await confirmBox(t('set.wipe'), 'همه تراکنش‌ها، اقساط، بودجه‌ها، چک‌ها، طلب‌ها، بدهی‌ها و دارایی‌ها حذف می‌شوند؛ دسته‌بندی‌ها و تنظیمات باقی می‌مانند.', [
       { label: t('cancel'), value: false }, { label: t('wipeYes'), value: true, cls: 'danger' }]);
     if (!ok) return;
-    for (const key of ['transactions','installments','budgets','checks','debts','assets']) state.data[key] = []; persist(); render(); toast('همه اطلاعات مالی پاک شدند.');
+    for (const key of ['transactions','installments','budgets','checks','debts','assets']) state.data[key] = []; state.data.accounts=[{id:'cash',name:'نقدی',bank:'',openingBalance:0}]; persist(); render(); toast('همه اطلاعات مالی پاک شدند.');
   };
 
   // ---------- transaction modal ----------
@@ -945,10 +945,12 @@
         migrate(d);
         if (mode === 'replace') {
           // keep this device's language, calendar and currency choices
-          state.data = { version: 1, settings: { ...state.data.settings, theme: d.settings.theme }, categories: d.categories, transactions: d.transactions };
+          state.data = { version: 1, settings: { ...state.data.settings, theme: d.settings.theme }, categories: d.categories, transactions: d.transactions, accounts: d.accounts, installments:d.installments, budgets:d.budgets, checks:d.checks, debts:d.debts, assets:d.assets };
         } else {
           const cats = new Set(state.data.categories.map(c => c.id));
           d.categories.forEach(c => { if (!cats.has(c.id)) state.data.categories.push(c); });
+          const accountIds = new Set((state.data.accounts||[]).map(x=>x.id));
+          (d.accounts||[]).forEach(x=>{if(!accountIds.has(x.id)){state.data.accounts.push(x);accountIds.add(x.id);}});
           const ids = new Set(state.data.transactions.map(x => x.id));
           let n = 0; d.transactions.forEach(x => { if (!ids.has(x.id)) { state.data.transactions.push(x); n++; } });
           toast(t('merged', dg(n)));
