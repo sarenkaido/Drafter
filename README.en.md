@@ -42,10 +42,10 @@ All versions: [Releases page](https://github.com/sarenkaido/drafter/releases) ·
 
 ## Latest release and release notes
 
-<kbd>v1.4.4</kbd> is the latest published release. It improves check and installment management, adds contact and account details to debts, makes financial amount fields easier to read, and hardens Linux AppImage packaging with incremental-update metadata.
+<kbd>v1.5.0</kbd> is the next Daftar release, adding multiple bank and cash accounts, internal account transfers, and automatic light/dark appearance based on the operating system.
 
 - [View and download the latest release](https://github.com/sarenkaido/drafter/releases/latest)
-- [Full changelog from 1.0.0 to 1.4.4](CHANGELOG.md)
+- [Full changelog from 1.0.0 to 1.5.0](CHANGELOG.md)
 - [Browse all releases and their assets](https://github.com/sarenkaido/drafter/releases)
 
 ## Use it in 4 steps

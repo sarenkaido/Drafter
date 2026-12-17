@@ -209,7 +209,10 @@
     if (s.currency === 'ریال') s.currency = 'rial';
     if (!s.lang) s.lang = 'fa';
     if (!s.calendar) s.calendar = s.lang === 'en' ? 'gregorian' : 'jalali';
-    if (s.onboarded === undefined) s.onboarded = true;   // existing users skip the welcome screen
+    if (s.onboarded === undefined) s.onboarded = true;
+    if (!['dark','light','system'].includes(s.theme)) s.theme = 'dark';
+    if (!Array.isArray(d.accounts) || !d.accounts.length) d.accounts = [{id:'cash',name:'نقدی',bank:'',openingBalance:0}];
+    d.accounts = d.accounts.filter(x=>x&&typeof x==='object').map(x=>({id:SAFE_ID.test(String(x.id))?String(x.id):uid(),name:String(x.name||'حساب').slice(0,60),bank:String(x.bank||'').slice(0,60),openingBalance:Number.isFinite(Number(x.openingBalance))?Number(x.openingBalance):0}));
     d.categories.forEach(c => {
       if (c.key) return;
       const key = Object.keys(DEFAULT_CATS).find(k => DEFAULT_CATS[k].fa === c.name || DEFAULT_CATS[k].en === c.name);
@@ -231,7 +234,7 @@
     const settings = {
       currency: ['toman', 'rial', 'custom', ''].includes(cur) || isIso(cur) ? cur : cur === 'تومان' ? 'toman' : cur === 'ریال' ? 'rial' : 'toman',
       currencyLabel: cleanLabel(s.currencyLabel),
-      theme: s.theme === 'light' ? 'light' : 'dark',
+      theme: ['dark','light','system'].includes(s.theme) ? s.theme : 'dark',
       lang: s.lang === 'en' ? 'en' : s.lang === 'fa' ? 'fa' : undefined,
       calendar: s.calendar === 'gregorian' ? 'gregorian' : s.calendar === 'jalali' ? 'jalali' : undefined,
       onboarded: typeof s.onboarded === 'boolean' ? s.onboarded : undefined,
@@ -256,10 +259,10 @@
       if (typeof x.date !== 'string' || !ISO_DATE.test(x.date) || isNaN(Date.parse(x.date))) continue;
       txIds.add(String(x.id));
       transactions.push({
-        id: String(x.id), type: x.type === 'income' ? 'income' : 'expense', amount, date: x.date,
-        categoryId: SAFE_ID.test(String(x.categoryId)) ? String(x.categoryId) : '',
-        note: String(x.note ?? '').slice(0, 200),
-        createdAt: Number.isFinite(Number(x.createdAt)) ? Number(x.createdAt) : 0,
+        id: String(x.id), type: ['income','expense','transfer'].includes(x.type) ? x.type : 'expense', amount, date: x.date,
+        categoryId: SAFE_ID.test(String(x.categoryId)) ? String(x.categoryId) : '', accountId: SAFE_ID.test(String(x.accountId)) ? String(x.accountId) : 'cash',
+        fromAccountId: SAFE_ID.test(String(x.fromAccountId)) ? String(x.fromAccountId) : '', toAccountId: SAFE_ID.test(String(x.toAccountId)) ? String(x.toAccountId) : '',
+        note: String(x.note ?? '').slice(0, 200), createdAt: Number.isFinite(Number(x.createdAt)) ? Number(x.createdAt) : 0,
       });
     }
     const safeRows = key => Array.isArray(d[key]) ? d[key].filter(x => x && typeof x === 'object').slice(0, 5000).map(x => {
@@ -269,6 +272,7 @@
       return row;
     }) : [];
     return { version: 1, settings, categories, transactions,
+      accounts: (Array.isArray(d.accounts)?d.accounts:[]).filter(x=>x&&typeof x==='object').slice(0,500).map(x=>({id:SAFE_ID.test(String(x.id))?String(x.id):uid(),name:String(x.name||'حساب').slice(0,60),bank:String(x.bank||'').slice(0,60),openingBalance:Number.isFinite(Number(x.openingBalance))?Number(x.openingBalance):0})),
       installments: safeRows('installments'), budgets: safeRows('budgets'),
       checks: safeRows('checks'), debts: safeRows('debts'), assets: safeRows('assets') };
   }
@@ -409,11 +413,10 @@
   $('#nextYear').onclick = () => { state.year++; renderReports(); };
 
   // ---------- theme ----------
-  function applyTheme() { document.documentElement.dataset.theme = state.data.settings.theme; }
-  $('#themeToggle').onclick = () => {
-    state.data.settings.theme = state.data.settings.theme === 'dark' ? 'light' : 'dark';
-    applyTheme(); persist(); render();
-  };
+  const systemTheme = window.matchMedia?.('(prefers-color-scheme: light)');
+  function applyTheme() { const mode=state.data.settings.theme||'dark'; document.documentElement.dataset.theme=mode==='system'?(systemTheme?.matches?'light':'dark'):mode; }
+  systemTheme?.addEventListener?.('change',()=>{if(state.data?.settings?.theme==='system')applyTheme();});
+  $('#themeToggle').onclick = () => { const mode=state.data.settings.theme||'dark'; state.data.settings.theme=mode==='system'?'dark':mode==='dark'?'light':'system'; applyTheme(); persist(); render(); };
 
   // ---------- rendering ----------
   const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -422,7 +425,7 @@
     const today = TD();
     $('#monthLabel').textContent = monthYear(y, m);
     const all = state.data.transactions;
-    const bal = sum(all, 'income') - sum(all, 'expense');
+    const bal = (state.data.accounts||[]).reduce((n,x)=>n+(Number(x.openingBalance)||0),0) + sum(all, 'income') - sum(all, 'expense');
     $('#sideBalance').innerHTML = `<span class="${bal < 0 ? 'down' : ''}">${money(bal)}</span>`;
     const isCur = y === today.y && m === today.m;
     $('#pageSub').textContent = state.view === 'dashboard' || state.view === 'transactions'
@@ -439,13 +442,13 @@
   function txRow(tx, showDate = true) {
     const c = catById(tx.categoryId);
     return `<div class="tx" data-id="${tx.id}">
-      <div class="tx-ic" style="background:${c.color}22">${c.icon}</div>
+      <div class="tx-ic" style="background:${tx.type==='transfer'?'var(--accent-soft)':c.color+'22'}">${tx.type==='transfer'?'⇄':c.icon}</div>
       <div class="tx-main">
-        <div class="tx-cat">${esc(catName(c))}</div>
-        <div class="tx-note">${esc(tx.note) || `<span style="opacity:.5">${t('noNote')}</span>`}</div>
+        <div class="tx-cat">${tx.type==='transfer'?'انتقال بین حساب‌ها':esc(catName(c))}</div>
+        <div class="tx-note">${tx.type==='transfer'?esc((state.data.accounts.find(x=>x.id===tx.fromAccountId)?.name||'حساب')+' ← '+(state.data.accounts.find(x=>x.id===tx.toAccountId)?.name||'حساب'))+' · ':''}${esc(tx.note) || `<span style="opacity:.5">${t('noNote')}</span>`}</div>
       </div>
       ${showDate ? `<div class="tx-date">${shortDate(tx.date)}</div>` : ''}
-      <div class="tx-amt ${tx.type}">${tx.type === 'income' ? '+' : '−'}${num(tx.amount)}</div>
+      <div class="tx-amt ${tx.type==='transfer'?'income':tx.type}">${tx.type === 'income' ? '+' : tx.type==='transfer'?'⇄':'−'}${num(tx.amount)}</div>
       <div class="tx-actions">
         <button class="icon-btn" data-act="dup" title="${esc(t('dup'))}"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button>
         <button class="icon-btn del" data-act="del" title="${esc(t('delete'))}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
@@ -459,6 +462,7 @@
         const act = e.target.closest('[data-act]')?.dataset.act;
         const tx = state.data.transactions.find(x => x.id === id);
         if (act === 'del') return deleteTx(id);
+        if (tx.type === 'transfer') return toast('برای مدیریت انتقال، به بخش امور مالی ← حساب‌ها بروید.');
         if (act === 'dup') {
           state.data.transactions.push({ ...tx, id: uid(), date: Cal.todayISO(), createdAt: Date.now() });
           persist(); render(); return toast(t('dupDone'));
@@ -653,11 +657,12 @@
     const ok = await confirmBox(t('set.wipe'), 'همه تراکنش‌ها، اقساط، بودجه‌ها، چک‌ها، طلب‌ها، بدهی‌ها و دارایی‌ها حذف می‌شوند؛ دسته‌بندی‌ها و تنظیمات باقی می‌مانند.', [
       { label: t('cancel'), value: false }, { label: t('wipeYes'), value: true, cls: 'danger' }]);
     if (!ok) return;
-    for (const key of ['transactions','installments','budgets','checks','debts','assets']) state.data[key] = []; persist(); render(); toast('همه اطلاعات مالی پاک شدند.');
+    for (const key of ['transactions','installments','budgets','checks','debts','assets']) state.data[key] = []; state.data.accounts=[{id:'cash',name:'نقدی',bank:'',openingBalance:0}]; persist(); render(); toast('همه اطلاعات مالی پاک شدند.');
   };
 
   // ---------- transaction modal ----------
   const tm = { editing: null, type: 'expense', cat: null, date: Cal.todayISO(), dp: null };
+  function accountOptions(selected=''){return (state.data.accounts||[]).map(x=>`<option value="${esc(x.id)}" ${x.id===selected?'selected':''}>${esc(x.name)}${x.bank?' · '+esc(x.bank):''}</option>`).join('');}
   function updateNoteSuggestions() {
     const ranked = new Map();
     state.data.transactions.forEach(tx => {
@@ -765,6 +770,7 @@
     amountInput.inputMode = decs() ? 'decimal' : 'numeric';
     tm.cat = tx ? tx.categoryId : null;
     setTxType(tx ? tx.type : (tm.lastType || 'expense'));
+    $('#txAccount').innerHTML=accountOptions(tx?.accountId||state.data.accounts[0]?.id||'cash');
     updateNoteSuggestions();
     // default date: today, or the 1st of the viewed month if viewing another month
     const today = TD();
@@ -781,7 +787,7 @@
     const amount = parseAmount();
     if (!amount) { amountInput.focus(); return toast(t('enterAmount'), { error: true }); }
     if (!tm.cat) return toast(t('pickCat'), { error: true });
-    const rec = { type: tm.type, amount, categoryId: tm.cat, date: tm.date, note: $('#txNote').value.trim() };
+    const rec = { type: tm.type, amount, categoryId: tm.cat, accountId: $('#txAccount').value || state.data.accounts[0]?.id || 'cash', date: tm.date, note: $('#txNote').value.trim() };
     if (tm.editing) Object.assign(tm.editing, rec);
     else state.data.transactions.push({ id: uid(), createdAt: Date.now(), ...rec });
     tm.lastType = tm.type;
@@ -939,10 +945,12 @@
         migrate(d);
         if (mode === 'replace') {
           // keep this device's language, calendar and currency choices
-          state.data = { version: 1, settings: { ...state.data.settings, theme: d.settings.theme }, categories: d.categories, transactions: d.transactions };
+          state.data = { version: 1, settings: { ...state.data.settings, theme: d.settings.theme }, categories: d.categories, transactions: d.transactions, accounts: d.accounts, installments:d.installments, budgets:d.budgets, checks:d.checks, debts:d.debts, assets:d.assets };
         } else {
           const cats = new Set(state.data.categories.map(c => c.id));
           d.categories.forEach(c => { if (!cats.has(c.id)) state.data.categories.push(c); });
+          const accountIds = new Set((state.data.accounts||[]).map(x=>x.id));
+          (d.accounts||[]).forEach(x=>{if(!accountIds.has(x.id)){state.data.accounts.push(x);accountIds.add(x.id);}});
           const ids = new Set(state.data.transactions.map(x => x.id));
           let n = 0; d.transactions.forEach(x => { if (!ids.has(x.id)) { state.data.transactions.push(x); n++; } });
           toast(t('merged', dg(n)));
