@@ -146,7 +146,7 @@
   function compareVersions(a,b){const x=String(a).replace(/^v/,'').split('.').map(Number),y=String(b).replace(/^v/,'').split('.').map(Number);for(let i=0;i<3;i++){const d=(x[i]||0)-(y[i]||0);if(d)return d;}return 0;}
   async function checkForUpdates(){
     const status=$('#updateStatus'),button=$('#checkUpdate');if(button)button.disabled=true;if(status)status.textContent='در حال بررسی نسخه منتشرشده…';
-    try{const response=await fetch('https://api.github.com/repos/sarenkaido/drafter/releases/latest',{headers:{Accept:'application/vnd.github+json'}});if(!response.ok)throw new Error('HTTP '+response.status);const release=await response.json(),latest=String(release.tag_name||'').replace(/^v/,'');const current='1.4.3';
+    try{const response=await fetch('https://api.github.com/repos/sarenkaido/drafter/releases/latest',{headers:{Accept:'application/vnd.github+json'}});if(!response.ok)throw new Error('HTTP '+response.status);const release=await response.json(),latest=String(release.tag_name||'').replace(/^v/,'');const current='1.5.0';
       if(!/^\d+\.\d+\.\d+$/.test(latest))throw new Error('نسخه نامعتبر');
       if(compareVersions(latest,current)>0){if(status)status.textContent='نسخه جدید '+latest+' منتشر شده است.';let link=$('#openLatestRelease');if(!link){link=document.createElement('a');link.id='openLatestRelease';link.className='btn soft';link.textContent='دریافت نسخه جدید';status?.parentElement?.appendChild(link);}link.href=release.html_url||'https://github.com/sarenkaido/drafter/releases/latest';link.target='_blank';link.rel='noopener noreferrer';}
       else if(status)status.textContent='برنامه به‌روز است. نسخه فعلی: '+current;
