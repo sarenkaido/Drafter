@@ -984,11 +984,12 @@
 
   // ---------- keyboard ----------
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { $('.overlay.open').forEach(o => closeModal('#' + o.id)); }
+    if (e.key === 'Escape') { Array.from(document.querySelectorAll('.overlay.open')).forEach(o => closeModal('#' + o.id)); }
     const target = e.target;
     const typing = target?.closest?.('input, textarea, select, [contenteditable="true"], [role="textbox"]');
-    if (!typing && !$('.overlay.open').length && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^[1-6]$/.test(e.key)) {
-      const view = $('.nav-item')[Number(e.key) - 1]?.dataset.view;
+    const modalOpen = document.querySelector('.overlay.open');
+    if (!typing && !modalOpen && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^[1-6]$/.test(e.key)) {
+      const view = Array.from(document.querySelectorAll('.nav-item'))[Number(e.key) - 1]?.dataset.view;
       if (view) { e.preventDefault(); go(view); return; }
     }
     if ((e.ctrlKey || e.metaKey) && (e.key === 'n' || e.key === 'ی' || e.code === 'KeyN')) { e.preventDefault(); openTxModal(); }
