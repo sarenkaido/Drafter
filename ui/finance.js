@@ -123,7 +123,7 @@
     $('#newTransfer')?.addEventListener('click',transferEditor);
     panel.querySelectorAll('[data-transfer-del]').forEach(b=>b.onclick=()=>{if(confirm('این انتقال حذف شود؟')){ctx.data.transactions=ctx.data.transactions.filter(x=>x.id!==b.dataset.transferDel);save();show('accounts');}});
     panel.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(key,b.dataset.edit));
-    panel.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(key==='accounts'){if(accounts().length<=1)return;if((ctx.data.transactions||[]).some(x=>x.accountId===b.dataset.del||x.fromAccountId===b.dataset.del||x.toAccountId===b.dataset.del)){alert('این حساب تراکنش دارد؛ ابتدا تراکنش‌های مرتبط را منتقل یا حذف کنید.');return;}if(confirm('این حساب حذف شود؟')){ctx.data.accounts=accounts().filter(x=>x.id!==b.dataset.del);save();show('accounts');}}else remove(key,b.dataset.del);});
+    panel.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(key==='accounts'){if(accounts().length<=1)return;const account=accounts().find(x=>x.id===b.dataset.del);if(!account)return;if((ctx.data.transactions||[]).some(x=>x.accountId===b.dataset.del||x.fromAccountId===b.dataset.del||x.toAccountId===b.dataset.del)){alert('این حساب تراکنش دارد؛ ابتدا تراکنش‌های مرتبط را منتقل یا حذف کنید.');return;}const ok=await ctx.confirm('حذف حساب','آیا مطمئن هستید حساب «'+account.name+'» حذف شود؟',[{label:'انصراف',value:false},{label:'حذف حساب',value:true,cls:'danger'}]);if(!ok)return;ctx.data.accounts=accounts().filter(x=>x.id!==b.dataset.del);save();show('accounts');}else remove(key,b.dataset.del);});
     renderOverview();
   }
   const isWindows=/Windows/i.test(navigator.userAgent);
